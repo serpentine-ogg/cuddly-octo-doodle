@@ -210,15 +210,21 @@
   }
 
   function findActiveSubpartText(wrapper, roots) {
-    const candidates = new Set();
-    let current = wrapper;
-    for (let depth = 0; current && depth < 8; depth += 1, current = current.parentElement) {
-      if (current.classList?.contains("step")) {
-        candidates.add(current);
-        break;
-      }
+    const isOperationPrompt = (text) =>
+      /\(\s*[fg]\s*[+*/-]\s*[fg]\s*\)|\b[fg]\s+(?:plus|minus|times|divided\s+by|over)\s+[fg]\b/i.test(text);
+
+    const topTexts = new Set(queryAcrossRoots("#top .contentHolder .step", roots)
+      .map((node) => cloneTextWithoutControls(node))
+      .filter(Boolean));
+
+    // Prefer the step that actually contains the current answer editor.
+    const localStep = wrapper.closest?.(".step");
+    if (localStep && isVisible(localStep)) {
+      const localText = cloneTextWithoutControls(localStep).slice(0, 1800);
+      if (localText && !topTexts.has(localText) && isOperationPrompt(localText)) return localText;
     }
 
+    const candidates = new Set();
     for (const selector of [
       "#contentHolderbottom .step",
       ".contentHolder#contentHolderbottom .step",
@@ -230,38 +236,24 @@
       }
     }
 
-    const topTexts = new Set(queryAcrossRoots("#top .contentHolder .step", roots)
-      .map((node) => cloneTextWithoutControls(node))
-      .filter(Boolean));
-
-    const useful = [];
-    for (const node of candidates) {
+    const ordered = [...candidates].sort((a, b) => {
+      if (a.contains(wrapper)) return -1;
+      if (b.contains(wrapper)) return 1;
+      return 0;
+    });
+    for (const node of ordered) {
       const text = cloneTextWithoutControls(node).slice(0, 1800);
-      if (!text || text.length < 8 || topTexts.has(text)) continue;
-      if (!/\b(?:find|what is|domain|evaluate|simplify|compute|determine)\b/i.test(text)) continue;
-      if (!/\b(?:f|g)\b/i.test(text) || !/(?:[+*/=]|\b(?:plus|minus|times|divided|over)\b)/i.test(text)) continue;
-      useful.push(text);
+      if (text && !topTexts.has(text) && isOperationPrompt(text)) return text;
     }
 
-    if (useful.length) {
-      useful.sort((a, b) => a.length - b.length);
-      return useful[0];
-    }
-
-    // Some MyLab layouts put the instruction in a paragraph outside the
-    // active .step wrapper. Search only the bottom response area, not the full
-    // page, and keep a short matching instruction.
+    // Some layouts put the active instruction in a paragraph outside .step.
     for (const selector of ["#contentHolderbottom", ".contentHolder#contentHolderbottom"]) {
       for (const node of queryAcrossRoots(selector, roots)) {
         const paragraphs = Array.from(node.querySelectorAll(".rvParagraph, p, h4, h5, [role='heading']"));
         for (const paragraph of paragraphs) {
           if (!isVisible(paragraph)) continue;
           const text = cloneTextWithoutControls(paragraph).slice(0, 1000);
-          if (/\b(?:find|what is|domain|evaluate|simplify|compute)\b/i.test(text) &&
-              /\b(?:f|g)\b/i.test(text) &&
-              /(?:[+*/=]|\b(?:plus|minus|times|divided|over)\b)/i.test(text)) {
-            return text;
-          }
+          if (text && isOperationPrompt(text)) return text;
         }
       }
     }
@@ -287,26 +279,23 @@
       if (current.classList?.contains("step")) break;
     }
 
-    // Some MyLab layouts place the part heading as a sibling within
-    // #contentHolderbottom rather than inside the editor's nearest ancestor.
-    for (const selector of ["#contentHolderbottom .step", ".contentHolder#contentHolderbottom .step"]) {
-      for (const step of queryAcrossRoots(selector, roots)) {
-        const heading = step.querySelector('[id^="part" i], h5.sr-only, [data-part-number]');
-        const idMatch = String(heading?.id || "").match(/^part(\d+)$/i);
-        const dataMatch = String(heading?.getAttribute?.("data-part-number") || "").match(/^(\d+)$/);
-        const text = cleanText(heading?.innerText || heading?.textContent || step.innerText || "");
-        const textMatch = text.match(/\bPart\s+(\d+)(?:\s+of\s+\d+)?\b/i);
-        const number = Number(idMatch?.[1] || dataMatch?.[1] || textMatch?.[1]);
-        if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
-      }
-    }
-    for (const selector of ["#contentHolderbottom", ".contentHolder#contentHolderbottom"]) {
-      for (const node of queryAcrossRoots(selector, roots)) {
-        const text = cleanText(node.innerText || node.textContent || "");
-        const match = text.match(/\bPart\s+(\d+)(?:\s+of\s+\d+)?\b/i);
-        const number = Number(match?.[1]);
-        if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
-      }
+    // If the heading is a sibling, prioritize the visible step that owns
+    // the current editor instead of choosing the first hidden/neighboring step.
+    const bottomSteps = [
+      ...queryAcrossRoots("#contentHolderbottom .step", roots),
+      ...queryAcrossRoots(".contentHolder#contentHolderbottom .step", roots)
+    ].filter((step, index, all) => isVisible(step) && all.indexOf(step) === index);
+    const activeStep = bottomSteps.find((step) => step.contains(wrapper)) ||
+      bottomSteps.find((step) => step.querySelector(".equation.inputField, .eqEditor.inputField")) ||
+      bottomSteps[0];
+    if (activeStep) {
+      const heading = activeStep.querySelector('[id^="part" i], h5.sr-only, [data-part-number]');
+      const idMatch = String(heading?.id || "").match(/^part(\d+)$/i);
+      const dataMatch = String(heading?.getAttribute?.("data-part-number") || "").match(/^(\d+)$/);
+      const text = cleanText(heading?.innerText || heading?.textContent || activeStep.innerText || "");
+      const textMatch = text.match(/\bPart\s+(\d+)(?:\s+of\s+\d+)?\b/i);
+      const number = Number(idMatch?.[1] || dataMatch?.[1] || textMatch?.[1]);
+      if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
     }
     return null;
   }
