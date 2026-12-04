@@ -176,6 +176,7 @@ function buildDebugReport() {
     diagnostics: sanitizeDiagnostics(latestDiagnostics),
     aiHandoff: {
       bridgeProtocolVersion: 3,
+      parserVersion: 2,
       jobStatus: latestAiJobStatus,
       jobStage: latestAiJobStage,
       waitingMessageVisible: /waiting/i.test(String(aiStatus.textContent || ""))
@@ -653,14 +654,22 @@ function parseAndShowAiResponse(rawText, jobId = "") {
     return true;
   } catch (error) {
     currentAiResponse = null;
+    const capturedText = String(rawText || "").slice(0, 30000);
+    if (capturedText) manualAiResponse.value = capturedText;
     aiAnswerSection.classList.remove("hidden");
-    aiSummary.textContent = String(error?.message || error);
+    aiSummary.textContent = String(error?.message || error) +
+      (capturedText ? "\nThe captured response was placed in the manual response box below for inspection or retry." : "");
     aiAnswers.replaceChildren();
     fillAiAnswersButton.disabled = true;
-    aiStatus.textContent = "The response could not be validated.";
+    aiStatus.textContent = capturedText
+      ? "The response could not be parsed. Its captured text is available in the manual response box."
+      : "The response could not be validated.";
     setStatus(String(error?.message || error), true);
     void saveWorkspaceState();
-    recordEvent("ai_response_parse", "failed");
+    recordEvent("ai_response_parse", "failed", {
+      errorName: String(error?.name || "Error").slice(0, 50),
+      responseCharacters: capturedText.length
+    });
     return false;
   }
 }

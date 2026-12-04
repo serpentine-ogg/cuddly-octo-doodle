@@ -46,6 +46,8 @@ assert.match(prompt, /sanitized_relevant_html/);
 assert.match(prompt, /field_0/);
 assert.match(prompt, /choice_group_0/);
 assert.match(prompt, /Return ONLY one valid JSON object/);
+assert.match(prompt, /\"missing_context\": null/);
+assert.match(prompt, /Allowed status values: solved, needs_more_context, unsupported/);
 
 const responseText = [
   "```json",
@@ -69,6 +71,25 @@ assert.equal(response.answers[0].fieldIndex, 0);
 assert.equal(response.answers[1].fieldIndex, 1);
 assert.equal(response.choices[0].choiceIndex, 1);
 assert.equal(parseJsonObject('Some text {"status":"solved"} after it').status, "solved");
+
+const fence = String.fromCharCode(96).repeat(3);
+assert.equal(
+  parseJsonObject("Here is the result: " + fence + "JSON\n{\"status\":\"solved\",\"answers\":[]}\n" + fence).status,
+  "solved"
+);
+assert.equal(
+  parseJsonObject('Context {"example":1}; actual answer {"status":"solved","answers":[{"field_id":"field_0","answer":"7"}]}').status,
+  "solved"
+);
+assert.equal(
+  parseJsonObject('{"status":"solved","summary":"Contains a brace } and escaped quote \\" safely","answers":[]}').status,
+  "solved"
+);
+assert.throws(
+  () => parseJsonObject("I could not provide JSON because the question was unclear."),
+  /complete JSON object/
+);
+
 
 assert.throws(
   () => parseResponse('{"status":"solved","answers":[{"field_id":"field_9","answer":"42"}]}', scan.fields, []),

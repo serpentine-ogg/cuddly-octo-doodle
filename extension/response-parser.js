@@ -2,30 +2,15 @@
 (function (root) {
   "use strict";
 
-  function parseJsonObject(raw) {
-    const source = String(raw || "").trim();
-    if (!source) throw new Error("ChatGPT returned an empty response.");
-
-    const candidates = [];
-    const fenced = [...source.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
-    for (const match of fenced) candidates.push(match[1].trim());
-    candidates.push(source);
-
-    for (const candidate of candidates) {
-      try {
-        const value = JSON.parse(candidate);
-        if (value && typeof value === "object" && !Array.isArray(value)) return value;
-      } catch { /* Try extracting a JSON object from surrounding prose. */ }
-    }
-
-    for (const candidate of candidates) {
-      const start = candidate.indexOf("{");
-      if (start < 0) continue;
+  function collectJsonObjects(source) {
+    const found = [];
+    for (let start = 0; start < source.length; start += 1) {
+      if (source[start] !== "{") continue;
       let depth = 0;
       let inString = false;
       let escaped = false;
-      for (let i = start; i < candidate.length; i += 1) {
-        const character = candidate[i];
+      for (let index = start; index < source.length; index += 1) {
+        const character = source[index];
         if (inString) {
           if (escaped) escaped = false;
           else if (character === "\\") escaped = true;
@@ -37,16 +22,54 @@
         else if (character === "}") {
           depth -= 1;
           if (depth === 0) {
+            const snippet = source.slice(start, index + 1);
             try {
-              const value = JSON.parse(candidate.slice(start, i + 1));
-              if (value && typeof value === "object" && !Array.isArray(value)) return value;
-            } catch { /* Keep looking for a valid object. */ }
+              const value = JSON.parse(snippet);
+              if (value && typeof value === "object" && !Array.isArray(value)) found.push(value);
+            } catch { /* Continue searching after malformed or incomplete objects. */ }
+            start = index;
             break;
           }
         }
       }
     }
-    throw new Error("ChatGPT's response did not contain valid JSON. Copy the response and inspect it before trying again.");
+    return found;
+  }
+
+  function parseJsonObject(raw) {
+    const source = String(raw || "").replace(/^\uFEFF/, "").trim();
+    if (!source) throw new Error("ChatGPT returned an empty response.");
+
+    const candidates = [];
+    // Accept fenced blocks with any language label, or with no label.
+    const fenced = [...source.matchAll(/\x60{3}[^\r\n\x60]*\r?\n([\s\S]*?)\x60{3}/g)];
+    for (const match of fenced) candidates.push(match[1].trim());
+    candidates.push(source);
+
+    const parsedObjects = [];
+    for (const candidate of candidates) {
+      try {
+        const value = JSON.parse(candidate);
+        if (value && typeof value === "object" && !Array.isArray(value)) parsedObjects.push(value);
+      } catch { /* Search for JSON embedded in prose or Markdown. */ }
+      parsedObjects.push(...collectJsonObjects(candidate));
+    }
+
+    if (!parsedObjects.length) {
+      throw new Error(
+        "ChatGPT's response did not contain a complete JSON object. " +
+        "The captured text may be plain text, truncated, or wrapped in unsupported formatting."
+      );
+    }
+
+    // Prefer the object most like the expected answer schema over incidental JSON.
+    const score = (value) =>
+      (Object.prototype.hasOwnProperty.call(value, "status") ? 4 : 0) +
+      (Object.prototype.hasOwnProperty.call(value, "answers") ? 2 : 0) +
+      (Object.prototype.hasOwnProperty.call(value, "choices") ? 2 : 0) +
+      (Object.prototype.hasOwnProperty.call(value, "missing_context") ? 1 : 0);
+    parsedObjects.sort((a, b) => score(b) - score(a));
+    return parsedObjects[0];
   }
 
   function parseResponse(raw, fields = [], choiceGroups = []) {
