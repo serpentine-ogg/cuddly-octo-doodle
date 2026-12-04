@@ -38,6 +38,9 @@
       <button id="askChatGPTButton" class="primary">Ask ChatGPT and read response</button>
       <button id="copyAiPromptButton" class="secondary">Copy prompt instead</button>
       <p id="aiStatus" class="small-note" role="status">Scan a question to prepare its prompt.</p>
+      <label for="manualAiResponse">Manual response fallback (paste ChatGPT JSON here)</label>
+      <textarea id="manualAiResponse" rows="5" placeholder='{"status":"solved","answers":[...]} with the response from ChatGPT'></textarea>
+      <button id="parseManualAiResponseButton" class="secondary">Parse pasted ChatGPT response</button>
     </section>
 
     <section id="aiAnswerSection" class="panel hidden">
