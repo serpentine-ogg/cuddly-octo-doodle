@@ -23,7 +23,7 @@ Firefox release builds must be signed by Mozilla. This project uses the unlisted
 
 ## First signed release
 
-The current source version is `0.1.23`.
+The current source version is `0.1.24`.
 
 1. Open **Releases → Draft a new release**.
 2. Create tag `v0.1.22` targeting `main`.
