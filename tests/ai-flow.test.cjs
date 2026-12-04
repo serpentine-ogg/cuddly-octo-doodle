@@ -47,18 +47,21 @@ assert.match(prompt, /field_0/);
 assert.match(prompt, /choice_group_0/);
 assert.match(prompt, /Return ONLY one valid JSON object/);
 
-const response = parseResponse(```json
-{
-  "status": "solved",
-  "summary": "Subtracted the two functions.",
-  "answers": [
-    {"field_id": "field_0", "answer": "-8x^2 + x - 5", "part": "b", "format": "expression"},
-    {"field_id": "field_1", "answer": "(-∞, ∞)", "format": "interval"}
-  ],
-  "choices": [{"group_id": "choice_group_0", "choice_index": 1}],
-  "missing_context": null
-}
-```, scan.fields, scan.multipleChoiceGroups);
+const responseText = [
+  "```json",
+  JSON.stringify({
+    status: "solved",
+    summary: "Subtracted the two functions.",
+    answers: [
+      { field_id: "field_0", answer: "-8x^2 + x - 5", part: "b", format: "expression" },
+      { field_id: "field_1", answer: "(-∞, ∞)", format: "interval" }
+    ],
+    choices: [{ group_id: "choice_group_0", choice_index: 1 }],
+    missing_context: null
+  }, null, 2),
+  "```"
+].join("\n");
+const response = parseResponse(responseText, scan.fields, scan.multipleChoiceGroups);
 
 assert.equal(response.ok, true);
 assert.equal(response.answers.length, 2);
