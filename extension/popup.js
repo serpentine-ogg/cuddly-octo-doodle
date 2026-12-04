@@ -122,6 +122,8 @@ function sanitizeDiagnostics(diagnostics) {
         answerFieldCount: safeNumber(frame.answerFieldCount),
         equationEditorFieldCount: safeNumber(frame.equationEditorFieldCount),
         multipleChoiceGroupCount: safeNumber(frame.multipleChoiceGroupCount),
+        nativeDropdownCount: safeNumber(frame.nativeDropdownCount),
+        customDropdownCount: safeNumber(frame.customDropdownCount),
         openShadowRootCount: safeNumber(frame.shadowRootCount),
         mathNodeCount: safeNumber(frame.mathNodeCount),
         canvasCount: safeNumber(frame.canvasCount),
@@ -145,7 +147,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.2.4" },
+    extension: { name: "Pearson Math Assistant", version: "0.2.5" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -613,7 +615,9 @@ function renderAiResponse(parsed) {
     const card = document.createElement("div");
     card.className = "ai-answer";
     const label = document.createElement("span");
-    label.textContent = `Multiple-choice group ${choice.groupIndex + 1}`;
+    label.textContent = choice.kind === "native-select" || choice.kind === "custom-dropdown"
+      ? (choice.groupLabel || `Dropdown ${choice.groupIndex + 1}`)
+      : `Multiple-choice group ${choice.groupIndex + 1}`;
     const value = document.createElement("strong");
     value.textContent = `${choice.label || `Choice ${choice.choiceIndex + 1}`}. ${choice.text}`;
     card.append(label, value);

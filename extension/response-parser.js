@@ -161,6 +161,8 @@
       choices.push({
         groupId,
         groupIndex: Number(groupId.replace("choice_group_", "")),
+        kind: String(choiceMap.get(groupId)?.kind || "radio"),
+        groupLabel: String(choiceMap.get(groupId)?.label || "Answer choices").slice(0, 120),
         choiceIndex,
         label: String(options[choiceIndex]?.label || "").slice(0, 12),
         text: String(options[choiceIndex]?.text || "").slice(0, 800)

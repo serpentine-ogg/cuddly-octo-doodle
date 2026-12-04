@@ -144,4 +144,33 @@ assert.throws(
 );
 
 
+
+const dropdownScan = {
+  questionText: "Choose the correct value from each dropdown.",
+  questionHtml: "<p>Choose each value.</p>",
+  fields: [],
+  multipleChoiceGroups: [{
+    kind: "native-select",
+    label: "First dropdown",
+    choices: [
+      { index: 0, label: "A", text: "2" },
+      { index: 1, label: "B", text: "4" }
+    ]
+  }]
+};
+const dropdownPrompt = buildPrompt(dropdownScan);
+assert.match(dropdownPrompt, /"kind": "native-select"/);
+assert.match(dropdownPrompt, /"text": "2"/);
+const dropdownResponse = parseResponse(JSON.stringify({
+  status: "solved",
+  summary: "Selected the matching dropdown value.",
+  answers: [],
+  choices: [{ group_id: "choice_group_0", choice_index: 1 }],
+  missing_context: null
+}), [], dropdownScan.multipleChoiceGroups);
+assert.equal(dropdownResponse.ok, true);
+assert.equal(dropdownResponse.choices[0].kind, "native-select");
+assert.equal(dropdownResponse.choices[0].groupLabel, "First dropdown");
+assert.equal(dropdownResponse.choices[0].choiceIndex, 1);
+
 process.stdout.write("AI prompt and response validation tests passed.\n");

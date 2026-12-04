@@ -29,6 +29,7 @@
 
     const choiceGroups = (Array.isArray(scan.multipleChoiceGroups) ? scan.multipleChoiceGroups : []).slice(0, 12).map((group, index) => ({
       group_id: `choice_group_${index}`,
+      kind: text(group.kind || "radio", 40),
       label: text(group.label, 120),
       choices: (Array.isArray(group.choices) ? group.choices : []).slice(0, 40).map((choice, choiceIndex) => ({
         choice_index: Number.isInteger(choice.index) ? choice.index : choiceIndex,

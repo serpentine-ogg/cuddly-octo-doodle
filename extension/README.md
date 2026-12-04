@@ -1,15 +1,15 @@
-# Pearson Math Assistant v0.2.4
+# Pearson Math Assistant v0.2.5
 
 Firefox extension for Pearson MyLab Math question capture, AI-assisted solving through the open ChatGPT tab, and user-reviewed answer entry.
 
-## New in v0.2.4
+## New in v0.2.5
 
-- Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, and multiple-choice options.
+- Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, radio options, native dropdowns, and supported custom combobox options.
 - Sends a generated prompt to an already-open ChatGPT tab after the user grants optional `chatgpt.com` access.
 - Starts the ChatGPT request with an immediate acknowledgement, then receives progress and completion through session-storage job updates rather than holding a browser message open during generation.
 - Detects assistant messages using role markers with a conversation-turn fallback for changed ChatGPT page markup.
 - Saves the current question, job state, and response in browser-session storage so closing the popup or hiding the sidebar does not discard progress.
-- Maps answers only to temporary field IDs created during the scan. Unknown IDs, duplicate field answers, invalid choice indexes, malformed responses, and common placeholder answers are rejected.
+- Maps answers only to temporary field IDs created during the scan. Unknown IDs, duplicate field answers, invalid choice indexes, malformed responses, and common placeholder answers are rejected. Dropdown/radio choices are mapped only to groups and option indexes captured from the current scan.
 - Shows proposed answers before entry and fills them only after the user clicks the fill button.
 - Provides a manual fallback: copy the prompt, send it manually in ChatGPT, paste the JSON response, and parse it in the extension.
 - Checks a field signature before filling so a field that changed after scanning is not filled accidentally.
