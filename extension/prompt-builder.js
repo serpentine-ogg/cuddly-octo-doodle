@@ -44,6 +44,25 @@
       answer_fields: fields,
       answer_choices: choiceGroups
     };
+    const usableChoiceGroups = choiceGroups.filter((group) => group.choices.length > 0);
+    const responseExample = {
+      status: "solved",
+      summary: "Brief explanation of the interpretation and solution.",
+      answers: fields.length ? [{
+        field_id: fields[0].field_id,
+        answer: "exact text to enter",
+        part: "optional part label",
+        format: "optional answer format"
+      }] : [],
+      choices: usableChoiceGroups.length ? [{
+        group_id: usableChoiceGroups[0].group_id,
+        choice_index: 0
+      }] : [],
+      missing_context: null
+    };
+    const choiceInstruction = usableChoiceGroups.length
+      ? "Only return choices whose group_id exactly matches a supplied answer_choices group and whose choice_index exists in that group."
+      : "No usable multiple-choice groups were detected. You MUST return an empty choices array and MUST NOT invent a choice_group ID.";
 
     return [
       "You are helping interpret and solve a Pearson MyLab Math exercise.",
@@ -52,18 +71,13 @@
       "Solve the currently requested work accurately. Respect Pearson's requested notation, interval notation, rounding, units, significant figures, and exact-versus-decimal requirements.",
       "Use the answer-field metadata to decide what belongs in each field. Return an answer only for field IDs supplied below. Never invent field IDs, CSS selectors, or page elements.",
       "For a field with a known active part number or nearby instruction, answer that part. Do not assume hidden parts have visible answer fields. If a required graph, image, value, or instruction is missing, request more context instead of guessing.",
-      "For multiple-choice questions, identify the supplied choice group and exact choice_index. Do not choose based solely on the letter if the option text is available.",
+      choiceInstruction,
+      "If answer_choices is empty, return \"choices\": []. Never copy placeholder IDs or invent fields/groups.",
       "Return ONLY one valid JSON object. Do not use Markdown fences, preambles, or text outside the JSON.",
       "",
       "Allowed status values: solved, needs_more_context, unsupported.",
-      "Required JSON response shape (this example uses placeholder values; keep the same keys and valid JSON syntax):",
-      "{",
-      '  "status": "solved",',
-      '  "summary": "Brief explanation of the interpretation and solution.",',
-      '  "answers": [{"field_id": "field_0", "answer": "exact text to enter", "part": "optional part label", "format": "optional answer format"}],',
-      '  "choices": [{"group_id": "choice_group_0", "choice_index": 0}],',
-      '  "missing_context": null',
-      "}",
+      "Required JSON response shape (use only IDs that actually appear in the supplied context):",
+      JSON.stringify(responseExample, null, 2),
       "",
       "Return status needs_more_context if you cannot determine the intended answer safely. If a part has no corresponding visible field, explain that in summary rather than assigning its answer to another field.",
       "",

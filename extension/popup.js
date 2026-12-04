@@ -145,7 +145,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.2.1" },
+    extension: { name: "Pearson Math Assistant", version: "0.2.3" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -589,7 +589,10 @@ function renderSolution(solution) {
 function renderAiResponse(parsed) {
   currentAiResponse = parsed;
   aiAnswerSection.classList.remove("hidden");
-  aiSummary.textContent = parsed.summary || parsed.message || "ChatGPT returned answer suggestions.";
+  aiSummary.textContent = [
+    parsed.summary || parsed.message || "ChatGPT returned answer suggestions.",
+    ...(parsed.warnings || [])
+  ].filter(Boolean).join("\n");
   aiAnswers.replaceChildren();
 
   for (const answer of parsed.answers || []) {

@@ -103,4 +103,31 @@ const missing = parseResponse('{"status":"needs_more_context","summary":"Need th
 assert.equal(missing.ok, false);
 assert.equal(missing.status, "needs_more_context");
 
+const noChoiceScan = {
+  questionText: "Find the difference of two functions.",
+  questionHtml: "<p>Find (f-g)(x).</p>",
+  fields: [{ index: 0, fieldId: "field_0", label: "Answer", type: "equation editor" }],
+  multipleChoiceGroups: []
+};
+const noChoicePrompt = buildPrompt(noChoiceScan);
+assert.match(noChoicePrompt, /MUST return an empty choices array/);
+assert.match(noChoicePrompt, /"choices": \[\]/);
+assert.doesNotMatch(noChoicePrompt, /choice_group_0/);
+const responseWithInventedChoice = parseResponse(JSON.stringify({
+  status: "solved",
+  summary: "Computed the requested expression.",
+  answers: [{ field_id: "field_0", answer: "3x + 2" }],
+  choices: [{ group_id: "choice_group_0", choice_index: 0 }],
+  missing_context: null
+}), noChoiceScan.fields, noChoiceScan.multipleChoiceGroups);
+assert.equal(responseWithInventedChoice.ok, true);
+assert.equal(responseWithInventedChoice.answers.length, 1);
+assert.equal(responseWithInventedChoice.choices.length, 0);
+assert.equal(responseWithInventedChoice.warnings.length, 1);
+assert.throws(
+  () => parseResponse('{"status":"solved","answers":[{"field_id":"field_0","answer":"3"}],"choices":[{"group_id":"choice_group_9","choice_index":0}]}', noChoiceScan.fields, [{ choices: [{ label: "A", text: "A" }] }]),
+  /unknown answer-choice group/
+);
+
+
 process.stdout.write("AI prompt and response validation tests passed.\n");

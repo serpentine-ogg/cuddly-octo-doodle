@@ -108,10 +108,18 @@
     }
 
     const choices = [];
+    const warnings = [];
     const seenGroups = new Set();
-    for (const item of (Array.isArray(payload.choices) ? payload.choices : []).slice(0, 12)) {
+    const rawChoices = (Array.isArray(payload.choices) ? payload.choices : []).slice(0, 12);
+    for (const item of rawChoices) {
       const groupId = String(item?.group_id || "");
-      if (!choiceMap.has(groupId)) throw new Error(`ChatGPT returned an unknown answer-choice group: ${groupId || "(empty)"}.`);
+      if (!choiceMap.has(groupId)) {
+        if (choiceMap.size === 0) {
+          warnings.push("Ignored ChatGPT's multiple-choice selection because Pearson did not detect any multiple-choice groups.");
+          continue;
+        }
+        throw new Error(`ChatGPT returned an unknown answer-choice group: ${groupId || "(empty)"}.`);
+      }
       if (seenGroups.has(groupId)) throw new Error(`ChatGPT returned multiple selections for ${groupId}.`);
       const choiceIndex = Number(item.choice_index);
       const options = choiceMap.get(groupId)?.choices || [];
@@ -135,6 +143,7 @@
       missingContext: String(payload.missing_context || "").slice(0, 1600),
       answers,
       choices,
+      warnings,
       raw: String(raw || "").slice(0, 30000)
     };
     if (status === "needs_more_context") result.message = result.missingContext || result.summary || "ChatGPT needs more information.";

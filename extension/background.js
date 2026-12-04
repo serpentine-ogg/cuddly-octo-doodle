@@ -202,7 +202,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
         return {
           ok: false,
           error: "MyLab and TDX page access are both required. Use Read current question and approve the Firefox permission prompt.",
-          diagnostics: { version: "0.2.2", tabHost: tabInfo.host, frameCount: 0, respondingFrameCount: 0, permissions, frames: [] }
+          diagnostics: { version: "0.2.3", tabHost: tabInfo.host, frameCount: 0, respondingFrameCount: 0, permissions, frames: [] }
         };
       }
 
@@ -247,7 +247,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
         .map((item) => ({ ...item.result, frameId: item.frameId, frameHost: item.host }));
 
       const diagnostics = {
-        version: "0.2.2",
+        version: "0.2.3",
         tabHost: tabInfo.host,
         frameCount: frames.length,
         respondingFrameCount: responding.length,
