@@ -1,56 +1,71 @@
-# Pearson Math Assistant v0.1.24
+# Pearson Math Assistant v0.2.5
 
-Firefox extension for MyLab Math question detection, local calculation, and user-triggered answer entry.
+Firefox extension for Pearson MyLab Math question capture, AI-assisted solving through the open ChatGPT tab, and user-reviewed answer entry.
 
-## New in v0.1.24
+## New in v0.2.5
 
-- Adds a square-root function domain solver for Pearson `StartRoot … EndRoot` notation when the radicand is linear. It solves the nonnegative-radicand inequality, returns interval notation, and maps the result to fields identified as `domain`.
+- Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, radio options, native dropdowns, and supported custom combobox options.
+- Sends a generated prompt to an already-open ChatGPT tab after the user grants optional `chatgpt.com` access.
+- Starts the ChatGPT request with an immediate acknowledgement, then receives progress and completion through session-storage job updates rather than holding a browser message open during generation.
+- Detects assistant messages using role markers with a conversation-turn fallback for changed ChatGPT page markup.
+- Saves the current question, job state, and response in browser-session storage so closing the popup or hiding the sidebar does not discard progress.
+- Maps answers only to temporary field IDs created during the scan. Unknown IDs, duplicate field answers, invalid choice indexes, malformed responses, and common placeholder answers are rejected. Dropdown/radio choices are mapped only to groups and option indexes captured from the current scan.
+- Shows proposed answers before entry and fills them only after the user clicks the fill button.
+- Provides a manual fallback: copy the prompt, send it manually in ChatGPT, paste the JSON response, and parse it in the extension.
+- Checks a field signature before filling so a field that changed after scanning is not filled accidentally.
 
-## Retained in v0.1.21
+## Retained local capabilities
 
-- Adds a local sanitized debug-report export in JSON format. No report is uploaded or sent to a server.
-- Excludes raw page previews, full URLs, personal/course details, HTML, screenshots, credentials, and answer values by default.
-- Optionally includes the detected question, answer choices, field metadata, and solution text only when the user checks the inclusion box.
-- Records a short local session action history with outcome/count metadata, without recording answer contents.
+- The existing Pearson frame scanner and answer-field detection.
+- The existing equation-editor insertion adapter, including incremental insertion and interval token conversion.
+- The existing local arithmetic/function solvers and sanitized diagnostic report.
+- Multiple-choice selection and user-triggered answer entry.
 
-## Retained features from v0.1.20
+## Persistent workspace
 
-- Extends polynomial parsing through degree 3, including Pearson's spoken notation `x cubed` and superscript `x³`.
-- Solves real roots of cubic denominator polynomials with Cardano's formula and uses those roots to build rational-function domains.
-- Keeps cubic equation solving outside the supported scope; cubic parsing is used by the rational-domain solver.
+The small toolbar popup closes when it loses focus. Click **Open persistent workspace** to open the Firefox sidebar and use that for scanning, ChatGPT requests, and answer entry. The sidebar stays available as you switch between MyLab and ChatGPT.
 
-- Converts interval infinity to Pearson input command `\\inf` and set union to `\\cup` when filling equation-editor fields. The displayed solution remains in normal mathematical notation.
-- Pauses after completed backslash commands so the Pearson editor can process `\\inf` and `\\cup` before the following delimiter.
-- Retains rational-function domain solving for Pearson's `StartFraction … Over … EndFraction` accessibility text.
-- Solves linear, quadratic, and cubic denominator equations, excludes real denominator zeros, and formats the result in interval notation.
-- Maps the result to answer fields identified as `domain`.
-- Retains the working incremental equation-editor insertion, including the wait before exponent digits and the Right Arrow transition out of superscript mode.
+The latest scan, ChatGPT job status, and received answer are saved in Firefox `storage.session`. This state survives closing the toolbar popup and hiding/reopening the sidebar, but is cleared when Firefox exits or the extension is disabled. Use **Clear saved session** to erase the saved question and response sooner.
 
-## Install / update
+## Install a temporary test build
 
-1. Extract this ZIP.
+1. Extract the unsigned test ZIP.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Remove the previous temporary Pearson Math Assistant build.
-4. Choose **Load Temporary Add-on** and select this folder's `manifest.json`.
-5. Refresh MyLab Math and open the question.
-6. Click **Read current question**, then use **Fill selected field** or **Fill all matching fields**.
-7. Confirm the answer visibly rendered in the MyLab equation editor before checking the part.
+3. Remove any previous temporary Pearson Math Assistant build.
+4. Choose **Load Temporary Add-on** and select the extracted folder's `manifest.json`.
+5. Refresh MyLab Math and open a question.
+6. Open the extension toolbar popup and click **Open persistent workspace**.
+7. Open ChatGPT in another tab in the same Firefox window and sign in. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script.
+8. Click **Read current question** in the sidebar, review the detected prompt, then click **Ask ChatGPT and read response**.
+9. Review the suggested answers and click **Fill reviewed answers in Pearson**.
+10. Confirm that the answers rendered correctly in MyLab before checking the part.
+
+The temporary ZIP is unsigned and is for testing through `about:debugging`. It is not a permanent `.xpi` install.
+
+## Permissions
+
+- `mylab.pearson.com` and `tdx.acs.pearson.com` are requested when scanning Pearson.
+- `chatgpt.com` is an optional host permission requested only when you click **Ask ChatGPT and read response**.
+- No OpenAI API key or separate API backend is required.
+
+## Privacy and data handling
+
+The extension sends the detected question text, sanitized HTML fragments, visible-media descriptions, answer-field labels/context, and answer choices to the ChatGPT page only after you explicitly click the AI button. The content is processed by ChatGPT in the user's signed-in account.
+
+The HTML sanitizer removes scripts, stylesheets, iframes, interactive controls, field values, URLs, DOM IDs, event handlers, and attributes that appear to contain authentication/session identifiers. However, visible text may still contain names, school/course details, or assignment information. Review the question before sending.
+
+The current capture includes accessible MathML/SVG markup and image alt text, but not image pixels or screenshots. Graphs or diagrams that cannot be expressed in accessible text/markup may require additional context. The extension does not send question content to GitHub or another extension-operated server.
 
 ## Safety and limitations
 
-- Filling is initiated only by clicking a fill button. The extension does not check, submit, or advance an assignment.
-- It fills only visible answer widgets that can be matched to a calculated result.
-- Rational-domain solving supports polynomial denominators through degree 3. Square-root domain solving supports linear radicands; higher-degree radicands are reported as unsupported rather than guessed.
-- Pearson may change its editor implementation. Insertion still requires live testing on your MyLab page.
-- Calculations run locally. Host access is limited to `mylab.pearson.com` and `tdx.acs.pearson.com`.
+- The toolbar popup is transient and closes on blur; use the persistent Firefox sidebar for longer workflows.
+- ChatGPT website DOM selectors are not a stable public API. The bridge compares message text as it changes, reports progress, and times out with a useful fallback if it cannot locate a response. Use the copy/paste fallback when needed.
+- The extension fills only answer IDs from the latest scan and rejects unknown or duplicate field IDs.
+- A field signature is checked again before entry. Rescan if the active Pearson step changes.
+- The extension never clicks Check Answer, Submit, or Next.
+- Workspace progress uses Firefox session storage, which is memory-only and cleared when Firefox exits. The **Clear saved session** button erases it earlier.
+- AI-generated answers may be incorrect. Review the proposed solution and the visible MyLab fields before checking your work.
 
+## Debug reports
 
-## Exporting a debug report
-
-1. Open the extension popup and click **Read current question**.
-2. Review the scanner diagnostics and detected question.
-3. Leave **Include detected question, choices, and solution text** unchecked for a metadata-only report. Check it only after reviewing the text that will be included.
-4. Click **Download sanitized debug report (.json)**.
-5. Attach the downloaded JSON file to the ChatGPT conversation. The extension does not transmit it anywhere.
-
-The exported report omits MyLab page URLs, page-text previews, page HTML, screenshots, account data, cookies, and authentication details. Student/course/assignment information is not separately collected by the report; however, the optional question and solution text can itself contain such information, so review it before sharing.
+Debug reports are created locally. Optional question/solution context remains opt-in. Review any report before sharing it because visible question text can contain assignment details.

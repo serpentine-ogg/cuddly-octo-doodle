@@ -1,0 +1,27 @@
+/* Layout overrides for the persistent Firefox sidebar. */
+:root { color-scheme: light; }
+body {
+  width: 100%;
+  min-width: 280px;
+  max-height: none;
+  height: 100vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.app {
+  min-height: 100vh;
+  padding: 14px;
+}
+body[data-pma-sidebar="true"] #openWorkspaceButton,
+body[data-pma-sidebar="true"] .workspace-hint {
+  display: none;
+}
+.top-actions {
+  grid-template-columns: minmax(0, 1fr) 88px;
+}
+.question-text {
+  max-height: 220px;
+}
+#diagnosticsText {
+  max-height: 260px;
+}

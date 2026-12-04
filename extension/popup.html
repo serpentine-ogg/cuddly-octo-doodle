@@ -12,9 +12,12 @@
       <div class="brand-mark">P</div>
       <div>
         <h1>Pearson Math Assistant</h1>
-        <p class="subhead">MyLab Math · v0.1.24</p>
+        <p class="subhead">MyLab Math · v0.2.6 · fill-in dropdown fix · async bridge 3</p>
       </div>
     </header>
+
+    <button id="openWorkspaceButton" class="secondary workspace-launch">Open persistent workspace</button>
+    <p class="small-note workspace-hint">Use the sidebar workspace for longer ChatGPT requests. It stays open when you click elsewhere.</p>
 
     <div class="top-actions">
       <button id="scanButton" class="primary">Read current question</button>
@@ -30,6 +33,26 @@
     <section id="questionSection" class="panel hidden">
       <h2>Detected question</h2>
       <div id="questionText" class="question-text"></div>
+    </section>
+
+    <section id="aiSection" class="panel hidden">
+      <h2>AI-assisted solving</h2>
+      <p class="small-note">Sends the sanitized question HTML, readable prompt, visible answer-field metadata, and answer choices to the ChatGPT tab you already have open. Review sensitive question content before sending.</p>
+      <button id="askChatGPTButton" class="primary">Ask ChatGPT and read response</button>
+      <button id="copyAiPromptButton" class="secondary">Copy prompt instead</button>
+      <p id="aiStatus" class="small-note" role="status">Scan a question to prepare its prompt.</p>
+      <label for="manualAiResponse">Manual response fallback (paste ChatGPT JSON here)</label>
+      <textarea id="manualAiResponse" rows="5" placeholder='{"status":"solved","answers":[...]} with the response from ChatGPT'></textarea>
+      <button id="parseManualAiResponseButton" class="secondary">Parse pasted ChatGPT response</button>
+      <button id="clearWorkspaceButton" class="secondary">Clear saved session</button>
+    </section>
+
+    <section id="aiAnswerSection" class="panel hidden">
+      <h2>ChatGPT answer suggestions</h2>
+      <p id="aiSummary" class="small-note"></p>
+      <div id="aiAnswers" class="ai-answers"></div>
+      <button id="fillAiAnswersButton" class="primary" disabled>Fill reviewed answers in Pearson</button>
+      <p class="small-note">Only answers tied to scanned field IDs can be filled. Check the visible Pearson fields yourself; this does not submit or advance the assignment.</p>
     </section>
 
     <section id="solutionSection" class="panel hidden">
@@ -72,9 +95,11 @@
     </section>
 
 
-    <footer>Calculations and report generation run locally. Reports are shared only when you manually paste them; no automatic upload occurs.</footer>
+    <footer>Question content is sent only when you click Ask ChatGPT. The extension does not upload it to a separate server. ChatGPT's website interface may change; use Copy prompt instead when automatic communication fails.</footer>
   </main>
   <script src="solver.js"></script>
+  <script src="prompt-builder.js"></script>
+  <script src="response-parser.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -12,6 +12,8 @@ button { border: 0; cursor: pointer; padding: 10px 12px; font-weight: 700; }
 button:disabled { opacity: .55; cursor: default; }
 .primary { background: #2558a8; color: #fff; }
 .top-actions { display: grid; grid-template-columns: minmax(0, 1fr) 94px; gap: 8px; }
+.workspace-launch { margin: 0 0 4px; width: 100%; background: #e5edfb; color: #174481; }
+.workspace-hint { margin: 0 0 8px; }
 .top-actions .secondary { margin-top: 0; background: #e5edfb; color: #174481; }
 .secondary { margin-top: 9px; background: #e5edfb; color: #174481; }
 .status { min-height: 18px; margin: 9px 1px 12px; color: #5b6880; font-size: 11px; line-height: 1.4; }
@@ -27,7 +29,9 @@ button:disabled { opacity: .55; cursor: default; }
 .steps { margin: 10px 0 0; padding-left: 19px; color: #334057; font-size: 11px; line-height: 1.5; }
 .steps li + li { margin-top: 4px; }
 label { display: block; margin-bottom: 5px; font-size: 11px; color: #53617a; }
-select { padding: 9px; border: 1px solid #d6deeb; background: #fff; color: #19263a; font-size: 12px; }
+select, textarea { padding: 9px; border: 1px solid #d6deeb; border-radius: 9px; background: #fff; color: #19263a; font: inherit; font-size: 12px; }
+textarea { display: block; width: 100%; min-height: 90px; resize: vertical; overflow-wrap: anywhere; }
+body { max-height: 760px; overflow-y: auto; }
 .small-note { margin: 8px 0 0; color: #69768c; font-size: 10px; line-height: 1.4; }
 footer { margin-top: 13px; color: #78849a; font-size: 10px; line-height: 1.4; }
 
@@ -35,6 +39,11 @@ footer { margin-top: 13px; color: #78849a; font-size: 10px; line-height: 1.4; }
 #diagnosticsText { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #53617a; font-size: 10px; line-height: 1.45; }
 
 #fillAllButton { margin-top: 7px; background: #dce8f8; color: #173f76; }
+.ai-answers { display: flex; flex-direction: column; gap: 8px; margin: 9px 0; }
+.ai-answer { padding: 9px 10px; border: 1px solid #dce4ef; border-radius: 8px; background: #f8faff; }
+.ai-answer span { display: block; margin-bottom: 4px; color: #65738b; font-size: 10px; }
+.ai-answer strong { display: block; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ai-answer small { display: block; margin-top: 4px; color: #64728a; font-size: 10px; }
 
 .check-row { display: flex; align-items: flex-start; gap: 8px; margin: 3px 0 7px; color: #344158; font-size: 11px; line-height: 1.4; }
 .check-row input { flex: 0 0 auto; margin: 1px 0 0; }

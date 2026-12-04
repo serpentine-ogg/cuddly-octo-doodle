@@ -28,6 +28,8 @@ jobs:
           done
       - name: Run solver regression tests
         run: node tests/solver.test.cjs
+      - name: Run AI prompt and response validation tests
+        run: node tests/ai-flow.test.cjs
       - name: Validate manifests and repository layout
         run: python scripts/validate_repo.py
       - name: Run Firefox extension linter

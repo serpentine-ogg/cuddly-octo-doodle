@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pearson Math Assistant Workspace</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body data-pma-sidebar="true">
+  <main class="app">
+    <header>
+      <div class="brand-mark">P</div>
+      <div>
+        <h1>Pearson Math Assistant</h1>
+        <p class="subhead">MyLab Math · v0.2.6 · fill-in dropdown fix · async bridge 3</p>
+      </div>
+    </header>
+
+    <button id="openWorkspaceButton" class="secondary workspace-launch">Open persistent workspace</button>
+    <p class="small-note workspace-hint">This workspace stays open while you use Pearson and ChatGPT in other tabs.</p>
+
+    <div class="top-actions">
+      <button id="scanButton" class="primary">Read current question</button>
+      <button id="copyAllButton" class="secondary" disabled>Copy All</button>
+    </div>
+    <p id="status" class="status" role="status">Open a MyLab question. The first scan asks for access to the MyLab and TDX question-player hosts.</p>
+
+    <details id="diagnosticsSection" class="panel hidden">
+      <summary>Scanner diagnostics</summary>
+      <pre id="diagnosticsText"></pre>
+    </details>
+
+    <section id="questionSection" class="panel hidden">
+      <h2>Detected question</h2>
+      <div id="questionText" class="question-text"></div>
+    </section>
+
+    <section id="aiSection" class="panel hidden">
+      <h2>AI-assisted solving</h2>
+      <p class="small-note">Sends the sanitized question HTML, readable prompt, visible answer-field metadata, and answer choices to the ChatGPT tab you already have open. Review sensitive question content before sending.</p>
+      <button id="askChatGPTButton" class="primary">Ask ChatGPT and read response</button>
+      <button id="copyAiPromptButton" class="secondary">Copy prompt instead</button>
+      <p id="aiStatus" class="small-note" role="status">Scan a question to prepare its prompt.</p>
+      <label for="manualAiResponse">Manual response fallback (paste ChatGPT JSON here)</label>
+      <textarea id="manualAiResponse" rows="5" placeholder='{"status":"solved","answers":[...]} with the response from ChatGPT'></textarea>
+      <button id="parseManualAiResponseButton" class="secondary">Parse pasted ChatGPT response</button>
+      <button id="clearWorkspaceButton" class="secondary">Clear saved session</button>
+    </section>
+
+    <section id="aiAnswerSection" class="panel hidden">
+      <h2>ChatGPT answer suggestions</h2>
+      <p id="aiSummary" class="small-note"></p>
+      <div id="aiAnswers" class="ai-answers"></div>
+      <button id="fillAiAnswersButton" class="primary" disabled>Fill reviewed answers in Pearson</button>
+      <p class="small-note">Only answers tied to scanned field IDs can be filled. Check the visible Pearson fields yourself; this does not submit or advance the assignment.</p>
+    </section>
+
+    <section id="solutionSection" class="panel hidden">
+      <div class="section-heading">
+        <h2>Solution</h2>
+        <span id="typeBadge" class="badge"></span>
+      </div>
+      <div class="answer-line"><span>Answer</span><strong id="answerText"></strong></div>
+      <ol id="stepsList" class="steps"></ol>
+    </section>
+
+    <section id="choiceSection" class="panel hidden">
+      <h2>Multiple-choice answer</h2>
+      <div id="choiceText" class="question-text"></div>
+      <button id="selectChoiceButton" class="secondary">Select this choice in MyLab</button>
+      <p class="small-note">This selects the radio option only. It will not click Check Answer, Submit, or Next.</p>
+    </section>
+
+    <section id="fillSection" class="panel hidden">
+      <h2>Fill answer field</h2>
+      <label for="fieldSelect">Destination field</label>
+      <select id="fieldSelect"></select>
+      <p id="fillPreview" class="small-note"></p>
+      <button id="fillButton" class="secondary">Fill selected field</button>
+      <button id="fillAllButton" class="secondary" disabled>Fill all matching fields</button>
+      <p class="small-note">Fills only currently visible fields that can be matched confidently to a solution part. If MyLab shows one part at a time, fill that part, advance in MyLab yourself, and scan again. This will not check, submit, or advance the assignment.</p>
+    </section>
+
+    <section id="debugReportSection" class="panel">
+      <h2>Debug report</h2>
+      <label class="check-row" for="includeQuestionContext">
+        <input id="includeQuestionContext" type="checkbox">
+        Include detected question, choices, and solution text
+      </label>
+      <p class="small-note">Off by default. Turn this on only after reviewing the question and solution above. The question and solution may contain names, course details, or assignment information. Review them before sharing. Full page HTML, screenshots, account details, cookies, and the full MyLab URL are never included.</p>
+      <button id="copyReportForChatGPTButton" class="primary" disabled>Copy report &amp; open ChatGPT</button>
+      <p class="small-note">Copies the sanitized JSON to your clipboard and opens ChatGPT in a new tab. Paste it into this conversation and send it yourself; nothing is uploaded automatically.</p>
+      <button id="exportReportButton" class="secondary" disabled>Download sanitized debug report (.json)</button>
+      <p id="reportStatus" class="small-note" role="status">Scan once to create a report.</p>
+    </section>
+
+
+    <footer>Question content is sent only when you click Ask ChatGPT. The extension does not upload it to a separate server. ChatGPT's website interface may change; use Copy prompt instead when automatic communication fails.</footer>
+  </main>
+  <script src="solver.js"></script>
+  <script src="prompt-builder.js"></script>
+  <script src="response-parser.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
