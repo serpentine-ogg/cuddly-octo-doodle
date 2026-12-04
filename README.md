@@ -4,12 +4,12 @@ Firefox extension for Pearson MyLab Math with an AI-assisted question workflow.
 
 ## v0.2.0 workflow
 
-1. Open the MyLab question in Firefox and open a ChatGPT conversation in another tab in the same Firefox window.
+1. Open the MyLab question in Firefox and open a ChatGPT conversation in another tab in the same Firefox window. After installing or reloading the extension, refresh the ChatGPT tab once so it loads the current bridge script.
 2. Click **Read current question** in the extension.
 3. Review the detected question, then click **Ask ChatGPT and read response**.
 4. In the toolbar popup, click **Open persistent workspace**. Use the Firefox sidebar for the rest of the workflow; unlike the popup, it stays open when you click in other tabs.
 5. Scan from the sidebar, then approve the optional `chatgpt.com` site permission when Firefox requests it.
-6. The extension sends the sanitized question context to the open ChatGPT conversation and waits for a response. Progress and the latest response are saved in Firefox's session storage.
+6. The extension starts the sanitized question handoff and receives progress and the final response through Firefox session storage. It does not keep one browser message open for the full ChatGPT generation.
 7. The response must be valid JSON and may refer only to field IDs created by the Pearson scan.
 8. Review the proposed answers in the sidebar and click **Fill reviewed answers in Pearson**.
 9. Confirm the answers rendered correctly in MyLab. The extension never clicks Check Answer, Submit, or Next.

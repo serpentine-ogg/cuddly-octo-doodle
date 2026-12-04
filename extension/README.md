@@ -6,7 +6,8 @@ Firefox extension for Pearson MyLab Math question capture, AI-assisted solving t
 
 - Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, and multiple-choice options.
 - Sends a generated prompt to an already-open ChatGPT tab after the user grants optional `chatgpt.com` access.
-- Waits for ChatGPT's response using assistant-message text snapshots rather than relying only on DOM-node identity, and reports connection/generation progress.
+- Starts the ChatGPT request with an immediate acknowledgement, then receives progress and completion through session-storage job updates rather than holding a browser message open during generation.
+- Detects assistant messages using role markers with a conversation-turn fallback for changed ChatGPT page markup.
 - Saves the current question, job state, and response in browser-session storage so closing the popup or hiding the sidebar does not discard progress.
 - Maps answers only to temporary field IDs created during the scan. Unknown IDs, duplicate field answers, invalid choice indexes, and malformed responses are rejected.
 - Shows proposed answers before entry and fills them only after the user clicks the fill button.
@@ -34,7 +35,7 @@ The latest scan, ChatGPT job status, and received answer are saved in Firefox `s
 4. Choose **Load Temporary Add-on** and select the extracted folder's `manifest.json`.
 5. Refresh MyLab Math and open a question.
 6. Open the extension toolbar popup and click **Open persistent workspace**.
-7. Open ChatGPT in another tab in the same Firefox window and sign in.
+7. Open ChatGPT in another tab in the same Firefox window and sign in. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script.
 8. Click **Read current question** in the sidebar, review the detected prompt, then click **Ask ChatGPT and read response**.
 9. Review the suggested answers and click **Fill reviewed answers in Pearson**.
 10. Confirm that the answers rendered correctly in MyLab before checking the part.
