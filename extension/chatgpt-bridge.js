@@ -61,7 +61,19 @@
     return null;
   }
 
-  function findAssistantMessages() {
+  function normalizeText(value) {
+    return String(value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function sortDocumentOrder(elements) {
+    return elements.sort((a, b) => {
+      const relation = a.compareDocumentPosition(b);
+      return relation & Node.DOCUMENT_POSITION_FOLLOWING ? -1 :
+        relation & Node.DOCUMENT_POSITION_PRECEDING ? 1 : 0;
+    });
+  }
+
+  function findAssistantMessages(prompt = "") {
     const selectors = [
       '[data-message-author-role="assistant"]',
       '[data-testid*="conversation-turn" i] [data-message-author-role="assistant"]',
@@ -77,11 +89,23 @@
         }
       }
     }
-    return found.sort((a, b) => {
-      const relation = a.compareDocumentPosition(b);
-      return relation & Node.DOCUMENT_POSITION_FOLLOWING ? -1 :
-        relation & Node.DOCUMENT_POSITION_PRECEDING ? 1 : 0;
-    });
+    if (found.length || !prompt) return sortDocumentOrder(found);
+
+    // Fallback for ChatGPT layouts that retain conversation-turn wrappers
+    // but no longer expose data-message-author-role on their message nodes.
+    const turns = [...document.querySelectorAll(
+      'main [data-testid^="conversation-turn"], main [data-testid*="conversation-turn" i]'
+    )].filter(visible);
+    const needle = normalizeText(prompt).slice(0, 120);
+    let promptTurnIndex = -1;
+    if (needle) {
+      turns.forEach((turn, index) => {
+        if (normalizeText(turn.innerText || turn.textContent).includes(needle)) {
+          promptTurnIndex = index;
+        }
+      });
+    }
+    return promptTurnIndex >= 0 ? turns.slice(promptTurnIndex + 1) : [];
   }
 
   function extractMessageText(message) {
@@ -119,6 +143,22 @@
     return null;
   }
 
+  async function waitForSendAcceptance(composer, beforeTexts, prompt, timeoutMs = 10000) {
+    const deadline = Date.now() + timeoutMs;
+    const baselineLatest = beforeTexts[beforeTexts.length - 1] || "";
+    while (Date.now() < deadline) {
+      const text = composerText(composer);
+      const currentTexts = findAssistantMessages(prompt).map(extractMessageText).filter(Boolean);
+      const latest = currentTexts[currentTexts.length - 1] || "";
+      const changed = Boolean(latest) && (
+        currentTexts.length > beforeTexts.length || latest !== baselineLatest
+      );
+      if (!text || findStopControl() || changed) return true;
+      await sleep(250);
+    }
+    return false;
+  }
+
   function setComposerText(composer, value) {
     composer.focus();
     if (composer.isContentEditable || composer.getAttribute("contenteditable") === "true") {
@@ -146,7 +186,7 @@
     composer.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  async function waitForAssistantReply(beforeTexts, jobId, timeoutMs = 210000) {
+  async function waitForAssistantReply(beforeTexts, jobId, prompt, timeoutMs = 210000) {
     const deadline = Date.now() + timeoutMs;
     const start = Date.now();
     let lastText = "";
@@ -156,7 +196,7 @@
     let noResponseWarningSent = false;
 
     while (Date.now() < deadline) {
-      const messages = findAssistantMessages();
+      const messages = findAssistantMessages(prompt);
       const texts = messages.map(extractMessageText).filter(Boolean);
       const latest = texts[texts.length - 1] || "";
       const baselineLatest = beforeTexts[beforeTexts.length - 1] || "";
@@ -220,62 +260,95 @@
     };
   }
 
-  browser.runtime.onMessage.addListener((message) => {
-    if (message?.type !== "PMA_CHATGPT_SEND_PROMPT") return undefined;
-    return (async () => {
-      const jobId = String(message.jobId || "");
+  const activeJobs = new Set();
+
+  async function completeJob(jobId, result) {
+    try {
+      await browser.runtime.sendMessage({
+        type: "PMA_CHATGPT_COMPLETE",
+        jobId,
+        ok: Boolean(result.ok),
+        responseText: String(result.responseText || "").slice(0, 30000),
+        error: String(result.error || "").slice(0, 500),
+        at: Date.now()
+      });
+    } catch {
+      // The bridge has no persistent connection to keep open; the background
+      // job state remains the source of truth when the sidebar is reopened.
+    }
+  }
+
+  async function runPromptJob(message) {
+    const jobId = String(message.jobId || "");
+    try {
       if (location.hostname !== "chatgpt.com") {
-        return { ok: false, error: "The selected tab is not chatgpt.com." };
+        throw new Error("The selected tab is not chatgpt.com.");
       }
-      if (!jobId) return { ok: false, error: "The request is missing its job ID. Start a new scan." };
+      if (!jobId) throw new Error("The request is missing its job ID. Start a new scan.");
       if (findStopControl()) {
-        return { ok: false, error: "ChatGPT is already generating a response. Let it finish before starting another request." };
+        throw new Error("ChatGPT is already generating a response. Let it finish before starting another request.");
       }
 
       await reportProgress(jobId, "connecting", "Connected to the ChatGPT tab. Looking for the message box.");
       const composer = await waitForComposer();
       if (!composer) {
-        return { ok: false, error: "ChatGPT's message box was not found. Make sure you are signed in and a conversation is open." };
+        throw new Error("ChatGPT's message box was not found. Make sure you are signed in and a conversation is open.");
       }
       if (composerText(composer)) {
-        return { ok: false, error: "The ChatGPT message box already contains a draft. Send or clear that draft before using the extension." };
-      }
-      const prompt = String(message.prompt || "");
-      if (!prompt.trim() || prompt.length > 60000) {
-        return { ok: false, error: "The generated prompt is empty or exceeds the 60,000-character safety limit." };
+        throw new Error("The ChatGPT message box already contains a draft. Send or clear that draft before using the extension.");
       }
 
-      const beforeTexts = findAssistantMessages().map(extractMessageText);
+      const prompt = String(message.prompt || "");
+      if (!prompt.trim() || prompt.length > 60000) {
+        throw new Error("The generated prompt is empty or exceeds the 60,000-character safety limit.");
+      }
+
+      const beforeTexts = findAssistantMessages().map(extractMessageText).filter(Boolean);
       setComposerText(composer, prompt);
-      await sleep(250);
+      await sleep(350);
 
       const actualComposerText = composerText(composer);
       if (!actualComposerText || !actualComposerText.includes(prompt.slice(0, 60))) {
-        return { ok: false, error: "ChatGPT did not accept the generated prompt in its message box. Use Copy prompt instead and paste it manually." };
+        throw new Error("ChatGPT did not accept the generated prompt in its message box. Use Copy prompt instead and paste it manually.");
       }
 
       const sendButton = findSendButton();
       if (!sendButton) {
-        return { ok: false, error: "The ChatGPT send button could not be identified. The prompt remains in the message box; review and send it manually." };
+        throw new Error("The ChatGPT send button could not be identified. The prompt remains in the message box; review and send it manually.");
       }
 
       await reportProgress(jobId, "sending", "The question prompt is in ChatGPT. Sending it now.");
       sendButton.click();
-      await sleep(700);
 
-      if (composerText(composer).length > 0 && !findStopControl()) {
-        return { ok: false, error: "The prompt may not have been sent because it remains in the ChatGPT message box. Send it manually, then paste the JSON response into the extension." };
+      const accepted = await waitForSendAcceptance(composer, beforeTexts, prompt);
+      if (!accepted) {
+        throw new Error("The prompt still appears in ChatGPT's message box and no response started. Send it manually, then paste the JSON response into the extension.");
       }
 
       await reportProgress(jobId, "sent", "Prompt sent. Waiting for ChatGPT's answer.");
-      const response = await waitForAssistantReply(beforeTexts, jobId);
-      if (typeof response === "object" && response?.error) {
-        await reportProgress(jobId, "failed", response.error);
-        return { ok: false, error: response.error };
-      }
+      const response = await waitForAssistantReply(beforeTexts, jobId, prompt);
+      if (typeof response === "object" && response?.error) throw new Error(response.error);
 
       await reportProgress(jobId, "response_received", "ChatGPT's response was received. Validating its JSON.");
-      return { ok: true, responseText: response };
-    })();
+      await completeJob(jobId, { ok: true, responseText: response });
+    } catch (error) {
+      const detail = String(error?.message || error || "ChatGPT communication failed.").slice(0, 500);
+      await reportProgress(jobId, "failed", detail);
+      await completeJob(jobId, { ok: false, error: detail });
+    }
+  }
+
+  browser.runtime.onMessage.addListener((message) => {
+    if (message?.type !== "PMA_CHATGPT_SEND_PROMPT") return undefined;
+    const jobId = String(message.jobId || "");
+    if (!jobId) return { ok: false, error: "The request is missing its job ID." };
+    if (activeJobs.has(jobId)) return { ok: true, accepted: true, duplicate: true, jobId };
+
+    activeJobs.add(jobId);
+    void runPromptJob(message).finally(() => activeJobs.delete(jobId));
+
+    // Return immediately. A long-lived sendMessage response can be closed by
+    // Firefox while ChatGPT is still generating; completion arrives separately.
+    return { ok: true, accepted: true, jobId };
   });
 })();

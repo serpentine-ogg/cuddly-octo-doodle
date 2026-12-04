@@ -15,6 +15,11 @@ function safeUrl(url) {
   }
 }
 
+function isChatGPTSender(sender) {
+  return [sender?.url, sender?.tab?.url]
+    .some((url) => safeUrl(url || "").host === "chatgpt.com");
+}
+
 async function getTabFrames(tabId) {
   try {
     const frames = await browser.webNavigation.getAllFrames({ tabId });
@@ -130,13 +135,15 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (!message) return undefined;
 
   if (message.type === "PMA_CHATGPT_PROGRESS") {
-    const senderHost = safeUrl(sender?.url || sender?.tab?.url || "").host;
-    if (senderHost !== "chatgpt.com") return undefined;
+    if (!isChatGPTSender(sender)) return undefined;
     return (async () => {
       try {
         const stored = await browser.storage.session.get("pmaAiJob");
         const current = stored.pmaAiJob;
         if (!current || current.jobId !== String(message.jobId || "")) return { ok: false };
+        if (Number.isInteger(sender?.tab?.id) &&
+            Number.isInteger(current.chatGPTTabId) &&
+            sender.tab.id !== current.chatGPTTabId) return { ok: false };
         const next = {
           ...current,
           stage: String(message.stage || "working").slice(0, 60),
@@ -144,6 +151,34 @@ browser.runtime.onMessage.addListener((message, sender) => {
           updatedAt: Number(message.at) || Date.now()
         };
         await saveAiJob(next);
+        return { ok: true };
+      } catch {
+        return { ok: false };
+      }
+    })();
+  }
+
+  if (message.type === "PMA_CHATGPT_COMPLETE") {
+    if (!isChatGPTSender(sender)) return undefined;
+    return (async () => {
+      try {
+        const stored = await browser.storage.session.get("pmaAiJob");
+        const current = stored.pmaAiJob;
+        if (!current || current.jobId !== String(message.jobId || "")) return { ok: false };
+        if (Number.isInteger(sender?.tab?.id) &&
+            Number.isInteger(current.chatGPTTabId) &&
+            sender.tab.id !== current.chatGPTTabId) return { ok: false };
+        const ok = Boolean(message.ok) && Boolean(String(message.responseText || "").trim());
+        await saveAiJob({
+          ...current,
+          status: ok ? "complete" : "failed",
+          stage: ok ? "complete" : "failed",
+          detail: ok
+            ? "ChatGPT's response was received. Ready to validate."
+            : String(message.error || "ChatGPT did not return a usable response. Use the manual response box.").slice(0, 500),
+          responseText: ok ? String(message.responseText).slice(0, 30000) : "",
+          updatedAt: Number(message.at) || Date.now()
+        });
         return { ok: true };
       } catch {
         return { ok: false };
@@ -279,7 +314,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
 
       const jobId = `pma-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const jobStartedAt = Date.now();
-      await saveAiJob({
+      const initialJob = {
         jobId,
         status: "running",
         stage: "connecting",
@@ -289,7 +324,8 @@ browser.runtime.onMessage.addListener((message, sender) => {
         startedAt: jobStartedAt,
         updatedAt: jobStartedAt,
         responseText: ""
-      });
+      };
+      await saveAiJob(initialJob);
 
       let chatTab = await findChatGPTTab(pearsonTab.windowId);
       if (!chatTab) {
@@ -300,12 +336,12 @@ browser.runtime.onMessage.addListener((message, sender) => {
             windowId: pearsonTab.windowId
           });
           const error = "No ChatGPT tab was open, so one was opened in the background. Sign in and open a conversation, then return to the workspace and click Ask ChatGPT again.";
-          await saveAiJob({ jobId, status: "failed", stage: "no_chat_tab", detail: error, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
-          return { ok: false, openedChatGPT: true, error };
+          await saveAiJob({ ...initialJob, status: "failed", stage: "no_chat_tab", detail: error, updatedAt: Date.now() });
+          return { ok: false, openedChatGPT: true, error, jobId };
         } catch {
           const error = "No ChatGPT tab was found. Open chatgpt.com in this Firefox window, then try again.";
-          await saveAiJob({ jobId, status: "failed", stage: "no_chat_tab", detail: error, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
-          return { ok: false, error };
+          await saveAiJob({ ...initialJob, status: "failed", stage: "no_chat_tab", detail: error, updatedAt: Date.now() });
+          return { ok: false, error, jobId };
         }
       }
 
@@ -316,45 +352,48 @@ browser.runtime.onMessage.addListener((message, sender) => {
         });
       } catch (error) {
         const detail = `Could not connect to the ChatGPT tab: ${String(error?.message || error).slice(0, 180)}`;
-        await saveAiJob({ jobId, status: "failed", stage: "bridge_injection_failed", detail, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+        await saveAiJob({
+          ...initialJob, status: "failed", stage: "bridge_injection_failed",
+          detail, chatGPTTabId: chatTab.id, updatedAt: Date.now()
+        });
         return { ok: false, error: detail, jobId };
       }
 
       try {
-        await saveAiJob({ jobId, status: "running", stage: "sending", detail: "Connecting to ChatGPT and sending the question.", pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
-        const result = await browser.tabs.sendMessage(chatTab.id, {
+        await saveAiJob({
+          ...initialJob,
+          stage: "sending",
+          detail: "Connecting to ChatGPT and starting the question request.",
+          chatGPTTabId: chatTab.id,
+          updatedAt: Date.now()
+        });
+        const acknowledgement = await browser.tabs.sendMessage(chatTab.id, {
           type: "PMA_CHATGPT_SEND_PROMPT",
           jobId,
           prompt
         });
-        if (!result?.ok) {
-          const detail = result?.error || "ChatGPT did not return a response.";
-          await saveAiJob({ jobId, status: "failed", stage: "failed", detail, pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+        if (!acknowledgement?.ok || !acknowledgement?.accepted) {
+          const detail = acknowledgement?.error || "The ChatGPT tab did not accept the request.";
+          await saveAiJob({
+            ...initialJob, status: "failed", stage: "bridge_rejected",
+            detail, chatGPTTabId: chatTab.id, updatedAt: Date.now()
+          });
           return { ok: false, error: detail, jobId };
         }
-        const responseText = String(result.responseText || "").slice(0, 30000);
-        await saveAiJob({
-          jobId,
-          status: "complete",
-          stage: "complete",
-          detail: "ChatGPT's response was received. Ready to validate.",
-          pearsonTabId,
-          frameId,
-          chatGPTTabId: chatTab.id,
-          startedAt: jobStartedAt,
-          updatedAt: Date.now(),
-          responseText
-        });
+
         return {
           ok: true,
+          pending: true,
           jobId,
-          responseText,
           chatGPTTabId: chatTab.id,
           chatGPTTitle: String(chatTab.title || "ChatGPT").slice(0, 100)
         };
       } catch (error) {
-        const detail = `The ChatGPT tab did not respond: ${String(error?.message || error).slice(0, 180)}`;
-        await saveAiJob({ jobId, status: "failed", stage: "response_failed", detail, pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+        const detail = `The ChatGPT tab did not accept the request: ${String(error?.message || error).slice(0, 180)}`;
+        await saveAiJob({
+          ...initialJob, status: "failed", stage: "bridge_send_failed",
+          detail, chatGPTTabId: chatTab.id, updatedAt: Date.now()
+        });
         return { ok: false, error: detail, jobId };
       }
     })();

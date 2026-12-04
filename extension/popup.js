@@ -739,10 +739,12 @@ askChatGPTButton.addEventListener("click", async () => {
       return;
     }
 
-    aiStatus.textContent = "ChatGPT responded. Validating its JSON and matching answer IDs…";
-    parseAndShowAiResponse(result.responseText || "", result.jobId || "");
-    recordEvent("ai_chatgpt_handoff", "response_received", {
-      responseCharacters: String(result.responseText || "").length
+    currentAiJobId = String(result.jobId || "");
+    aiStatus.textContent = "The question was sent to ChatGPT. Waiting for its response; progress is saved in this browser session.";
+    setStatus("ChatGPT is working. You can switch tabs or hide the sidebar; the response will appear here when received.");
+    await saveWorkspaceState();
+    recordEvent("ai_chatgpt_handoff", "accepted", {
+      jobIdPresent: Boolean(currentAiJobId)
     });
   } catch (error) {
     aiStatus.textContent = "Automatic communication failed. Use Copy prompt instead and paste the response below.";
