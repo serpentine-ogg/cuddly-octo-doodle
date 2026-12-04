@@ -18,6 +18,7 @@ const fillPreview = document.getElementById("fillPreview");
 const diagnosticsSection = document.getElementById("diagnosticsSection");
 const diagnosticsText = document.getElementById("diagnosticsText");
 const exportReportButton = document.getElementById("exportReportButton");
+const copyReportForChatGPTButton = document.getElementById("copyReportForChatGPTButton");
 const includeQuestionContext = document.getElementById("includeQuestionContext");
 const reportStatus = document.getElementById("reportStatus");
 
@@ -123,7 +124,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.1.22" },
+    extension: { name: "Pearson Math Assistant", version: "0.1.24" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -173,7 +174,8 @@ function buildDebugReport() {
         type: String(field.type || ""),
         kind: String(field.kind || ""),
         answerKey: String(field.answerKey || ""),
-        activePartNumber: Number.isFinite(Number(field.activePartNumber)) ? Number(field.activePartNumber) : null,
+        activePartNumber: Number.isInteger(field.activePartNumber) ? field.activePartNumber : null,
+        activeSubpartText: String(field.activeSubpartText || ""),
         partSource: String(field.partSource || "")
       })),
       solution: currentSolution ? {
@@ -224,6 +226,7 @@ function resetPanels() {
   latestDiagnostics = null;
   copyAllButton.disabled = true;
   exportReportButton.disabled = true;
+  copyReportForChatGPTButton.disabled = true;
   reportStatus.textContent = "Scan once to create a report.";
 }
 
@@ -231,7 +234,8 @@ function renderDiagnostics(diagnostics) {
   if (!diagnostics) return;
   latestDiagnostics = diagnostics;
   exportReportButton.disabled = false;
-  reportStatus.textContent = "Ready. Review the optional text setting, then download the report.";
+  copyReportForChatGPTButton.disabled = false;
+  reportStatus.textContent = "Ready. Review the optional text setting, then copy or download the report.";
   const lines = [
     `Active tab host: ${diagnostics.tabHost || "unknown"}`,
     `Frames found: ${diagnostics.frameCount ?? 0}`,
@@ -437,6 +441,37 @@ function renderSolution(solution) {
   }
 }
 
+copyReportForChatGPTButton.addEventListener("click", async () => {
+  copyReportForChatGPTButton.disabled = true;
+  try {
+    const report = buildDebugReport();
+    const json = JSON.stringify(report, null, 2);
+    await copyTextToClipboard(json);
+    recordEvent("debug_report_handoff", "copied_to_clipboard", {
+      includedQuestionContext: Boolean(includeQuestionContext.checked),
+      reportBytes: new Blob([json]).size
+    });
+
+    let openedChatGPT = false;
+    try {
+      await browser.tabs.create({ url: "https://chatgpt.com/" });
+      openedChatGPT = true;
+    } catch {
+      // The report is already copied; the user can open ChatGPT manually.
+    }
+
+    reportStatus.textContent = openedChatGPT
+      ? "Copied. ChatGPT opened in a new tab; paste the report into this conversation."
+      : "Copied. Open ChatGPT and paste the report into this conversation.";
+    setStatus("Sanitized report copied. You must paste and send it; nothing was uploaded automatically.");
+  } catch (error) {
+    reportStatus.textContent = "Couldn't copy the report. Use the download button instead.";
+    setStatus(`Couldn't copy the debug report: ${String(error?.message || error).slice(0, 140)}`, true);
+  } finally {
+    copyReportForChatGPTButton.disabled = false;
+  }
+});
+
 exportReportButton.addEventListener("click", () => {
   exportReportButton.disabled = true;
   try {
@@ -483,6 +518,7 @@ scanButton.addEventListener("click", async () => {
   resetPanels();
   recordEvent("scan", "started");
   exportReportButton.disabled = false;
+  copyReportForChatGPTButton.disabled = false;
   reportStatus.textContent = "A scan attempt is in progress; a report will be available when it finishes.";
   scanButton.disabled = true;
   setStatus("Reading the active MyLab page…");
@@ -520,7 +556,19 @@ scanButton.addEventListener("click", async () => {
     questionTextNode.textContent = result.questionText || "No readable question text was found.";
     questionSection.classList.remove("hidden");
 
-    const solution = PearsonMathSolver.solveText(result.questionText || "", result.multipleChoiceGroups || []);
+    const activeField = result.fields?.length === 1 ? result.fields[0] : null;
+    const solverInput = [
+      result.questionText || "",
+      ...(result.fields || []).map((field) => String(field.activeSubpartText || "")).filter(Boolean)
+    ].filter(Boolean).join("\n");
+    const solution = PearsonMathSolver.solveText(
+      solverInput,
+      result.multipleChoiceGroups || [],
+      {
+        activePartNumber: Number.isInteger(activeField?.activePartNumber) ? activeField.activePartNumber : null,
+        activeSubpartText: String(activeField?.activeSubpartText || "")
+      }
+    );
     renderSolution(solution);
 
     if (result.fields?.length) {

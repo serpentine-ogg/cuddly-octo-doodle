@@ -26,6 +26,8 @@ jobs:
           for file in extension/*.js; do
             node --check "$file"
           done
+      - name: Run solver regression tests
+        run: node tests/solver.test.cjs
       - name: Validate manifests and repository layout
         run: python scripts/validate_repo.py
       - name: Run Firefox extension linter

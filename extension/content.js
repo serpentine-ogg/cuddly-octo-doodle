@@ -3,7 +3,7 @@
   if (globalThis.__PMA_CONTENT_READY__) return;
   globalThis.__PMA_CONTENT_READY__ = true;
 
-  const PMA_VERSION = "0.1.22"
+  const PMA_VERSION = "0.1.24"
 
   function cleanText(value) {
     return String(value || "")
@@ -209,35 +209,93 @@
     return cleanText(clone.innerText || clone.textContent || "");
   }
 
+  function findActiveSubpartText(wrapper, roots) {
+    const isOperationPrompt = (text) =>
+      /\(\s*[fg]\s*[+*/-]\s*[fg]\s*\)|\b[fg]\s+(?:plus|minus|times|divided\s+by|over)\s+[fg]\b/i.test(text);
+
+    const topTexts = new Set(queryAcrossRoots("#top .contentHolder .step", roots)
+      .map((node) => cloneTextWithoutControls(node))
+      .filter(Boolean));
+
+    // Prefer the step that actually contains the current answer editor.
+    const localStep = wrapper.closest?.(".step");
+    if (localStep && isVisible(localStep)) {
+      const localText = cloneTextWithoutControls(localStep).slice(0, 1800);
+      if (localText && !topTexts.has(localText) && isOperationPrompt(localText)) return localText;
+    }
+
+    const candidates = new Set();
+    for (const selector of [
+      "#contentHolderbottom .step",
+      ".contentHolder#contentHolderbottom .step",
+      "#bottom .contentHolder .step",
+      "[aria-description*='Question content area bottom' i] .step"
+    ]) {
+      for (const node of queryAcrossRoots(selector, roots)) {
+        if (isVisible(node)) candidates.add(node);
+      }
+    }
+
+    const ordered = [...candidates].sort((a, b) => {
+      if (a.contains(wrapper)) return -1;
+      if (b.contains(wrapper)) return 1;
+      return 0;
+    });
+    for (const node of ordered) {
+      const text = cloneTextWithoutControls(node).slice(0, 1800);
+      if (text && !topTexts.has(text) && isOperationPrompt(text)) return text;
+    }
+
+    // Some layouts put the active instruction in a paragraph outside .step.
+    for (const selector of ["#contentHolderbottom", ".contentHolder#contentHolderbottom"]) {
+      for (const node of queryAcrossRoots(selector, roots)) {
+        const paragraphs = Array.from(node.querySelectorAll(".rvParagraph, p, h4, h5, [role='heading']"));
+        for (const paragraph of paragraphs) {
+          if (!isVisible(paragraph)) continue;
+          const text = cloneTextWithoutControls(paragraph).slice(0, 1000);
+          if (text && isOperationPrompt(text)) return text;
+        }
+      }
+    }
+    return "";
+  }
+
   function readActivePartNumber(wrapper, roots) {
     // Pearson's active subpart is commonly exposed as an sr-only h5 such as
     // <h5 id="part1">Part 1</h5> in the bottom content step.
     let current = wrapper;
     for (let depth = 0; current && depth < 8; depth += 1, current = current.parentElement) {
       const headings = [];
-      if (current.matches?.('h5[id^="part" i], h5.sr-only')) headings.push(current);
-      try { headings.push(...current.querySelectorAll('h5[id^="part" i], h5.sr-only')); } catch { /* ignore */ }
+      if (current.matches?.('[id^="part" i], h5.sr-only, [data-part-number]')) headings.push(current);
+      try { headings.push(...current.querySelectorAll('[id^="part" i], h5.sr-only, [data-part-number]')); } catch { /* ignore */ }
       for (const heading of headings) {
         const idMatch = String(heading.id || "").match(/^part(\d+)$/i);
+        const dataMatch = String(heading.getAttribute?.("data-part-number") || "").match(/^(\d+)$/);
         const text = cleanText(heading.innerText || heading.textContent || "");
-        const textMatch = text.match(/\bPart\s+(\d+)\b/i);
-        const number = Number(idMatch?.[1] || textMatch?.[1]);
+        const textMatch = text.match(/\bPart\s+(\d+)(?:\s+of\s+\d+)?\b/i);
+        const number = Number(idMatch?.[1] || dataMatch?.[1] || textMatch?.[1]);
         if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
       }
       if (current.classList?.contains("step")) break;
     }
 
-    // Some MyLab layouts place the part heading as a sibling within
-    // #contentHolderbottom rather than inside the editor's nearest ancestor.
-    for (const selector of ["#contentHolderbottom .step", ".contentHolder#contentHolderbottom .step"]) {
-      for (const step of queryAcrossRoots(selector, roots)) {
-        const heading = step.querySelector('h5[id^="part" i], h5.sr-only');
-        if (!heading) continue;
-        const idMatch = String(heading.id || "").match(/^part(\d+)$/i);
-        const textMatch = cleanText(heading.innerText || heading.textContent || "").match(/\bPart\s+(\d+)\b/i);
-        const number = Number(idMatch?.[1] || textMatch?.[1]);
-        if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
-      }
+    // If the heading is a sibling, prioritize the visible step that owns
+    // the current editor instead of choosing the first hidden/neighboring step.
+    const bottomSteps = [
+      ...queryAcrossRoots("#contentHolderbottom .step", roots),
+      ...queryAcrossRoots(".contentHolder#contentHolderbottom .step", roots)
+    ].filter((step, index, all) => isVisible(step) && all.indexOf(step) === index);
+    const activeStep = bottomSteps.find((step) => step.contains(wrapper)) ||
+      bottomSteps.find((step) => step.querySelector(".equation.inputField, .eqEditor.inputField")) ||
+      bottomSteps[0];
+    if (activeStep) {
+      const heading = activeStep.querySelector('[id^="part" i], h5.sr-only, [data-part-number]');
+      const idMatch = String(heading?.id || "").match(/^part(\d+)$/i);
+      const dataMatch = String(heading?.getAttribute?.("data-part-number") || "").match(/^(\d+)$/);
+      const text = cleanText(heading?.innerText || heading?.textContent || activeStep.innerText || "");
+      const textMatch = text.match(/\bPart\s+(\d+)(?:\s+of\s+\d+)?\b/i);
+      const number = Number(idMatch?.[1] || dataMatch?.[1] || textMatch?.[1]);
+      if (Number.isInteger(number) && number >= 1 && number <= 26) return number;
     }
     return null;
   }
@@ -247,6 +305,19 @@
       for (const node of queryAcrossRoots(selector, roots)) {
         const text = cleanText(node.innerText || node.textContent || "");
         if (/find\s+the\s+following\s+for\s+the\s+function/i.test(text) && /\bf\s*(?:left\s+parenthesis|\()/i.test(text)) return true;
+      }
+    }
+    return false;
+  }
+
+  function isFunctionOperationsPrompt(roots) {
+    for (const selector of ["#top .contentHolder .step", "#contentHoldertop .step"]) {
+      for (const node of queryAcrossRoots(selector, roots)) {
+        const text = cleanText(node.innerText || node.textContent || "");
+        if (/for\s+the\s+given\s+functions?\s+f\s+and\s+g/i.test(text) &&
+            /complete\s+parts?\s*\(?\s*a\s*\)?\s*[-–]\s*\(?\s*h\s*\)?/i.test(text) &&
+            /f\s*(?:left\s+parenthesis|\()\s*x/i.test(text) &&
+            /g\s*(?:left\s+parenthesis|\()\s*x/i.test(text)) return true;
       }
     }
     return false;
@@ -292,7 +363,8 @@
     if (!answerKey && functionPrompt && allowActivePartFallback && activePartNumber) {
       answerKey = "abcdefgh"[activePartNumber - 1] || "";
     }
-    return { answerKey, context, activePartNumber, partSource: answerKey ? (activePartNumber ? "active MyLab part" : "nearby prompt text") : "unmatched" };
+    const activeSubpartText = findActiveSubpartText(wrapper, roots);
+    return { answerKey, context, activePartNumber, activeSubpartText, partSource: answerKey ? (activePartNumber ? "active MyLab part" : "nearby prompt text") : "unmatched" };
   }
 
   function getAnswerFields(roots = getSearchRoots()) {
@@ -302,7 +374,7 @@
     ].join(",");
     const found = [];
     const seen = new Set();
-    const functionPrompt = isFunctionEvaluationPrompt(roots);
+    const functionPrompt = isFunctionEvaluationPrompt(roots) || isFunctionOperationsPrompt(roots);
 
     // Standard visible text fields.
     for (const element of queryAcrossRoots(selector, roots)) {
@@ -346,6 +418,7 @@
         context: semantic.context,
         activePartNumber: semantic.activePartNumber,
         partSource: semantic.partSource,
+        activeSubpartText: semantic.activeSubpartText,
         label: String(label).slice(0, 100),
         tag: element.tagName.toLowerCase(),
         type: "equation editor"
@@ -671,7 +744,7 @@
           ok: question.text.length >= 8,
           questionText: question.text,
           score: question.score + (fields.length ? 4 : 0) + (multipleChoiceGroups.length ? 24 : 0),
-          fields: fields.map((field, index) => ({ index, label: field.label, tag: field.tag, type: field.type, kind: field.kind, answerKey: field.answerKey, context: field.context, activePartNumber: field.activePartNumber, partSource: field.partSource })),
+          fields: fields.map((field, index) => ({ index, label: field.label, tag: field.tag, type: field.type, kind: field.kind, answerKey: field.answerKey, context: field.context, activePartNumber: field.activePartNumber, activeSubpartText: field.activeSubpartText, partSource: field.partSource })),
           multipleChoiceGroups: multipleChoiceGroups.map((group) => ({
             label: group.label,
             choices: group.choices.map((choice) => ({
