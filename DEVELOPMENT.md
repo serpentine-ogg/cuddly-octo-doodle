@@ -4,8 +4,9 @@
 
 1. In Pearson Math Assistant, export the sanitized debug report.
 2. Review it before sharing. Leave optional question/solution text out unless needed to diagnose the issue.
-3. Attach the JSON report directly to the relevant ChatGPT conversation.
-4. **Do not commit diagnostic reports to this public repository.** Reports may contain exercise text, course information, or other context that does not belong in public source history.
+3. In the extension popup, use **Copy report & open ChatGPT**. The button copies the currently configured sanitized JSON report to the clipboard and opens ChatGPT in a new tab.
+4. Paste the report into the relevant ChatGPT conversation and send it manually. The extension does not transmit the report, and no diagnostic data is written to this public repository.
+5. **Do not commit diagnostic reports to this public repository.** Reports may contain exercise text, course information, or other context that does not belong in public source history.
 
 ## Code-change loop
 
