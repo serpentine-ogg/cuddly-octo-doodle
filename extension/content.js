@@ -3,7 +3,7 @@
   if (globalThis.__PMA_CONTENT_READY__) return;
   globalThis.__PMA_CONTENT_READY__ = true;
 
-  const PMA_VERSION = "0.2.3"
+  const PMA_VERSION = "0.2.4"
 
   function cleanText(value) {
     return String(value || "")

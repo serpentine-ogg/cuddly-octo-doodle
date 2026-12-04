@@ -48,6 +48,11 @@ assert.match(prompt, /choice_group_0/);
 assert.match(prompt, /Return ONLY one valid JSON object/);
 assert.match(prompt, /\"missing_context\": null/);
 assert.match(prompt, /Allowed status values: solved, needs_more_context, unsupported/);
+assert.match(prompt, /actual mathematical result computed for this question/);
+assert.match(prompt, /intentionally contains no sample answer values/);
+assert.doesNotMatch(prompt, /exact text to enter/);
+assert.doesNotMatch(prompt, /optional part label/);
+assert.doesNotMatch(prompt, /optional answer format/);
 
 const responseText = [
   "```json",
@@ -98,6 +103,14 @@ assert.throws(
 assert.throws(
   () => parseResponse('{"status":"solved","answers":[{"field_id":"field_0","answer":"1"},{"field_id":"field_0","answer":"2"}]}', scan.fields, []),
   /more than one answer/
+);
+assert.throws(
+  () => parseResponse('{"status":"solved","answers":[{"field_id":"field_0","answer":"**exact text to enter**"}]}', scan.fields, []),
+  /placeholder text instead of a solved answer/
+);
+assert.throws(
+  () => parseResponse('{"status":"solved","answers":[{"field_id":"field_0","answer":"<answer>"}]}', scan.fields, []),
+  /placeholder text instead of a solved answer/
 );
 const missing = parseResponse('{"status":"needs_more_context","summary":"Need the graph."}', scan.fields, []);
 assert.equal(missing.ok, false);

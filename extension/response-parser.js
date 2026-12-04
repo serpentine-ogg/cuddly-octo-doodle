@@ -72,6 +72,34 @@
     return parsedObjects[0];
   }
 
+  function isPlaceholderAnswer(value) {
+    const normalized = String(value || "")
+      .trim()
+      .replace(/^[*_\x60]+|[*_\x60]+$/g, "")
+      .trim()
+      .replace(/[.!?]+$/, "")
+      .trim()
+      .toLowerCase();
+    const knownPlaceholders = new Set([
+      "exact text to enter",
+      "answer goes here",
+      "enter answer here",
+      "your answer here",
+      "insert answer here",
+      "replace with answer",
+      "actual answer goes here",
+      "optional part label",
+      "optional answer format",
+      "placeholder answer",
+      "sample answer",
+      "tbd",
+      "todo"
+    ]);
+    return knownPlaceholders.has(normalized) ||
+      /^<\s*(?:answer|value|expression|result)\s*>$/i.test(normalized) ||
+      /^\[(?:answer|value|expression|result)(?: placeholder)?\]$/i.test(normalized);
+  }
+
   function parseResponse(raw, fields = [], choiceGroups = []) {
     const payload = parseJsonObject(raw);
     const status = String(payload.status || "").toLowerCase();
@@ -97,6 +125,9 @@
       const answer = typeof item.answer === "string" ? item.answer.trim()
         : typeof item.answer === "number" ? String(item.answer) : "";
       if (!answer || answer.length > 2000) throw new Error(`The answer for ${fieldId} is empty or too long.`);
+      if (isPlaceholderAnswer(answer)) {
+        throw new Error(`ChatGPT returned placeholder text instead of a solved answer for ${fieldId}. No answer was filled. Generate a real mathematical result or request more context.`);
+      }
       seenFields.add(fieldId);
       answers.push({
         fieldId,
