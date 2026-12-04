@@ -1061,7 +1061,9 @@
     const operationName = { "+": "sum", "-": "difference", "*": "product", "/": "quotient" }[requested.operator];
     if (!operationName) return null;
 
-    const domainRequested = /\bwhat\s+is\s+the\s+domain\b|\bfind\s+the\s+domain\b|\bdomain\s+of\s*\(?\s*[fg]\s*[+\-*/]\s*[fg]/i.test(activeSubpartText || source);
+    const domainRequested = Boolean(activeSubpartText) &&
+      /\b(?:what\s+is|find|determine)\s+(?:the\s+)?domain\b/i.test(activeSubpartText) &&
+      /\b[fg]\s*[+\-*/]\s*[fg]\b/i.test(normalizeFunctionOperationText(activeSubpartText));
     const argument = parseOperationArgument(requested.argument);
     let expression;
     let answer;
@@ -1130,7 +1132,7 @@
       result.domain = domain;
       result.fieldAnswers = { domain };
     } else if (partKey) {
-      result.fieldAnswers = { [partKey]: answer };
+      result.fieldAnswers = { [partKey]: answer, domain };
     }
     return result;
   }
