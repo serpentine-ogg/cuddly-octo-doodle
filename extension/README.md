@@ -1,8 +1,13 @@
-# Pearson Math Assistant v0.1.24
+# Pearson Math Assistant v0.1.25
 
 Firefox extension for MyLab Math question detection, local calculation, and user-triggered answer entry.
 
-## New in v0.1.24
+## New in v0.1.25
+
+- Formats function-operation domains in interval notation, including the full real line as `(-∞, ∞)` and quotient domains as intervals split around excluded denominator zeros.
+- Keeps the interval-form domain in the answer-field mapping so MyLab receives the required format when a domain field is selected.
+
+## Retained from v0.1.24
 
 - Adds a square-root function domain solver for Pearson `StartRoot … EndRoot` notation when the radicand is linear. It solves the nonnegative-radicand inequality, returns interval notation, and maps the result to fields identified as `domain`.
 
