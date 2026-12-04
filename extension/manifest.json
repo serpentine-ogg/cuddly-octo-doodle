@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pearson Math Assistant",
-  "version": "0.1.24",
-  "description": "Reads MyLab Math prompts, solves supported question types, and fills or selects an answer when you choose.",
+  "version": "0.2.0",
+  "description": "Captures MyLab question context, asks the open ChatGPT tab for structured answers, and fills reviewed fields when you choose.",
   "permissions": [
     "tabs",
     "webNavigation",
@@ -11,7 +11,8 @@
   ],
   "optional_host_permissions": [
     "https://mylab.pearson.com/*",
-    "https://tdx.acs.pearson.com/*"
+    "https://tdx.acs.pearson.com/*",
+    "https://chatgpt.com/*"
   ],
   "background": {
     "scripts": [
