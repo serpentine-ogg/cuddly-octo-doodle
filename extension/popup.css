@@ -27,7 +27,9 @@ button:disabled { opacity: .55; cursor: default; }
 .steps { margin: 10px 0 0; padding-left: 19px; color: #334057; font-size: 11px; line-height: 1.5; }
 .steps li + li { margin-top: 4px; }
 label { display: block; margin-bottom: 5px; font-size: 11px; color: #53617a; }
-select { padding: 9px; border: 1px solid #d6deeb; background: #fff; color: #19263a; font-size: 12px; }
+select, textarea { padding: 9px; border: 1px solid #d6deeb; border-radius: 9px; background: #fff; color: #19263a; font: inherit; font-size: 12px; }
+textarea { display: block; width: 100%; min-height: 90px; resize: vertical; overflow-wrap: anywhere; }
+body { max-height: 760px; overflow-y: auto; }
 .small-note { margin: 8px 0 0; color: #69768c; font-size: 10px; line-height: 1.4; }
 footer { margin-top: 13px; color: #78849a; font-size: 10px; line-height: 1.4; }
 
