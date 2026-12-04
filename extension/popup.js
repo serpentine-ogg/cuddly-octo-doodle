@@ -655,6 +655,7 @@ browser.storage.onChanged.addListener((changes, areaName) => {
 function buildCurrentAiPrompt() {
   if (!currentScan) throw new Error("Read the current Pearson question first.");
   currentAiPrompt = PearsonPromptBuilder.buildPrompt(currentScan);
+  void saveWorkspaceState();
   return currentAiPrompt;
 }
 
@@ -665,6 +666,7 @@ copyAiPromptButton.addEventListener("click", async () => {
     await copyTextToClipboard(prompt);
     aiStatus.textContent = "Prompt copied. Paste it into ChatGPT, then paste the JSON response below.";
     setStatus("Copied the question prompt. It has not been sent automatically.");
+    await saveWorkspaceState();
   } catch (error) {
     setStatus(String(error?.message || error), true);
   } finally {
@@ -687,9 +689,13 @@ parseManualAiResponseButton.addEventListener("click", () => {
 askChatGPTButton.addEventListener("click", async () => {
   if (!currentScan) return;
   askChatGPTButton.disabled = true;
+  currentAiResponse = null;
+  currentAiJobId = "";
+  handledAiJobId = "";
   aiAnswerSection.classList.add("hidden");
   aiStatus.textContent = "Preparing the question and checking ChatGPT site access…";
   setStatus("Preparing the question for ChatGPT…");
+  await saveWorkspaceState();
   try {
     const granted = await browser.permissions.request({ origins: CHATGPT_ORIGINS });
     if (!granted) {
@@ -701,7 +707,8 @@ askChatGPTButton.addEventListener("click", async () => {
 
     const prompt = buildCurrentAiPrompt();
     aiStatus.textContent = "Sending the sanitized question to the open ChatGPT tab and waiting for its response…";
-    setStatus("ChatGPT is working on the question. Keep Pearson open while the response is collected.");
+    setStatus("ChatGPT is working. The job status is saved in this browser session, so you can close and reopen the sidebar.");
+    await saveWorkspaceState();
     recordEvent("ai_chatgpt_handoff", "started", { promptCharacters: prompt.length });
     const result = await browser.runtime.sendMessage({
       fromPopup: true,
@@ -714,11 +721,12 @@ askChatGPTButton.addEventListener("click", async () => {
       aiStatus.textContent = result?.error || "Automatic ChatGPT communication failed. Copy the prompt and use the manual response box.";
       setStatus(result?.error || "ChatGPT did not return a usable response.", true);
       recordEvent("ai_chatgpt_handoff", "failed");
+      await saveWorkspaceState();
       return;
     }
 
     aiStatus.textContent = "ChatGPT responded. Validating its JSON and matching answer IDs…";
-    parseAndShowAiResponse(result.responseText || "");
+    parseAndShowAiResponse(result.responseText || "", result.jobId || "");
     recordEvent("ai_chatgpt_handoff", "response_received", {
       responseCharacters: String(result.responseText || "").length
     });
@@ -726,6 +734,7 @@ askChatGPTButton.addEventListener("click", async () => {
     aiStatus.textContent = "Automatic communication failed. Use Copy prompt instead and paste the response below.";
     setStatus(`Couldn't complete the ChatGPT request: ${String(error?.message || error).slice(0, 180)}`, true);
     recordEvent("ai_chatgpt_handoff", "error");
+    await saveWorkspaceState();
   } finally {
     askChatGPTButton.disabled = false;
   }
@@ -778,12 +787,33 @@ fillAiAnswersButton.addEventListener("click", async () => {
     });
     if (failures.length) setStatus(`Completed with ${filledCount} successful entry/selection(s). ${failures[0]} Review the fields manually.`, true);
     else setStatus(`Entered/selected ${filledCount} reviewed answer(s). Check the visible MyLab fields; nothing was submitted.`);
+    await saveWorkspaceState();
   } catch (error) {
     recordEvent("ai_fill_answers", "error");
     setStatus(`Couldn't fill the ChatGPT answers: ${String(error?.message || error).slice(0, 160)}`, true);
   } finally {
     fillAiAnswersButton.disabled = false;
   }
+});
+
+
+openWorkspaceButton?.addEventListener("click", async () => {
+  try {
+    await browser.sidebarAction.open();
+    setStatus("Persistent workspace opened in Firefox's sidebar.");
+  } catch (error) {
+    setStatus(`Couldn't open the persistent sidebar: ${String(error?.message || error).slice(0, 140)}`, true);
+  }
+});
+
+clearWorkspaceButton?.addEventListener("click", async () => {
+  const oldTabId = currentScan?.tabId;
+  const keys = [WORKSPACE_STATE_KEY, AI_JOB_STORAGE_KEY];
+  if (Number.isInteger(oldTabId)) keys.push(`pmaVerifiedFrames_${oldTabId}`);
+  try { await browser.storage.session.remove(keys); } catch { /* Clear the UI even if storage is unavailable. */ }
+  resetPanels();
+  setStatus("Cleared the saved Pearson question and ChatGPT response from this browser session.");
+  aiStatus.textContent = "Session cleared.";
 });
 
 copyReportForChatGPTButton.addEventListener("click", async () => {
@@ -861,6 +891,7 @@ copyAllButton.addEventListener("click", async () => {
 
 scanButton.addEventListener("click", async () => {
   resetPanels();
+  try { await browser.storage.session.remove([WORKSPACE_STATE_KEY, AI_JOB_STORAGE_KEY]); } catch { /* Continue with a fresh scan. */ }
   recordEvent("scan", "started");
   exportReportButton.disabled = false;
   copyReportForChatGPTButton.disabled = false;
@@ -950,6 +981,7 @@ scanButton.addEventListener("click", async () => {
         : result.fields?.length
           ? `Found ${result.fields.length} answer field(s), but could not match them safely to the solution.`
           : "Found a question prompt, but no supported answer field or multiple-choice group.");
+    await saveWorkspaceState();
   } catch (error) {
     recordEvent("scan", "error", { failureCode: "scan_runtime_error", errorName: String(error?.name || "Error").slice(0, 40) });
     reportStatus.textContent = "A report with the scan attempt and error category is available.";
@@ -1061,3 +1093,7 @@ fillButton.addEventListener("click", async () => {
     fillButton.disabled = false;
   }
 });
+
+
+// Restore the most recent scan and AI job when the popup/sidebar is reopened.
+void restoreWorkspaceState();
