@@ -3,7 +3,13 @@
   if (globalThis.__PMA_CONTENT_READY__) return;
   globalThis.__PMA_CONTENT_READY__ = true;
 
-  const PMA_VERSION = "0.2.5"
+  const PMA_VERSION = "0.2.6";
+  const dropdownUtils = globalThis.PMA_DROPDOWN_UTILS;
+  if (!dropdownUtils) {
+    globalThis.__PMA_CONTENT_READY__ = false;
+    console.error("Pearson Math Assistant: dropdown utilities were not loaded before content.js.");
+    return;
+  }
 
   function cleanText(value) {
     return String(value || "")
@@ -437,13 +443,13 @@
   }
 
   function dropdownControlLabel(control) {
-    const direct = cleanText(
-      control.getAttribute("aria-label") ||
-      control.getAttribute("title") ||
-      control.getAttribute("data-label") ||
-      control.getAttribute("name") ||
-      ""
-    );
+    const direct = [
+      control.getAttribute("aria-label"),
+      control.getAttribute("arialabel"),
+      control.getAttribute("title"),
+      control.getAttribute("data-label"),
+      control.getAttribute("name")
+    ].map(cleanText).find(Boolean) || "";
     if (direct) return direct.slice(0, 120);
     const labelledBy = String(control.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
     for (const id of labelledBy) {
@@ -467,9 +473,7 @@
   }
 
   function isPlaceholderDropdownOption(value, optionIndex) {
-    const normalized = cleanText(value).toLowerCase();
-    return optionIndex === 0 &&
-      /^(?:select|choose|pick)(?:\s+(?:one|an?\s+option))?(?:\s*\.{0,3})?$/.test(normalized);
+    return dropdownUtils.isPlaceholderOption(value, optionIndex);
   }
 
   function getDropdownOptionContainers(control, roots) {
@@ -497,7 +501,7 @@
       }
     }
 
-    const owner = control.closest?.(".dijitSelect, .dijitComboBox, [role='combobox']");
+    const owner = control.closest?.(".xlFillin, .dijitSelect, .dijitComboBox, [role='combobox']");
     add(owner);
     add(control);
     for (const node of [control, owner].filter(Boolean)) {
@@ -540,7 +544,7 @@
       option.isConnected &&
       option.getAttribute("aria-disabled") !== "true" &&
       !option.disabled &&
-      cleanText(option.getAttribute("aria-label") || option.innerText || option.textContent || "")
+      dropdownUtils.readOptionText(option, roots)
     );
   }
 
@@ -623,27 +627,14 @@
 
     // Custom select/combobox widgets. Only include a widget when its associated
     // option list can be found, avoiding unrelated buttons and navigation menus.
-    const customSelector = '[role="combobox"], [aria-haspopup="listbox"], .dijitSelect, .dijitComboBox';
+    const customSelector = '[role="combobox"], [aria-haspopup="listbox"], .xlFillinItem, .dijitSelect, .dijitComboBox';
     for (const control of queryAcrossRoots(customSelector, roots)) {
       const widget = control.closest?.(".dijitSelect, .dijitComboBox") || control;
       if (seen.has(control) || seen.has(widget) || !isVisible(control) || hasNavigationAncestor(control)) continue;
       if (control.querySelector?.("select:not([multiple])")) continue;
       const optionNodes = getCustomDropdownOptions(control, roots);
       if (!optionNodes.length) continue;
-      const choices = optionNodes.map((option, index) => {
-        const text = cleanText(option.getAttribute("aria-label") || option.innerText || option.textContent || "");
-        const rawLabel = cleanText(option.getAttribute("data-label") || option.getAttribute("aria-label") || "");
-        const labelMatch = rawLabel.match(/^([A-Z])\s*[.)]\s*/i);
-        return {
-          index,
-          label: labelMatch ? labelMatch[1].toUpperCase() : String.fromCharCode(65 + index),
-          text: text.slice(0, 800),
-          optionId: String(option.id || option.getAttribute("data-value") || option.getAttribute("data-option-value") || ""),
-          checked: option.getAttribute("aria-selected") === "true" ||
-            option.getAttribute("aria-checked") === "true" ||
-            /\b(selected|checked|active)\b/i.test(String(option.className || ""))
-        };
-      }).filter((choice) => choice.text);
+      const choices = dropdownUtils.buildChoices(optionNodes, roots);
       if (choices.length) {
         seen.add(widget);
         groups.push({
@@ -786,6 +777,14 @@
         }
       } catch { /* Ignore inaccessible roots. */ }
     }
+    const fillinDropdownTriggers = queryAcrossRoots(
+      '.xlFillinItem[aria-haspopup="listbox"], .xlFillinItem[aria-owns]',
+      roots
+    ).filter(isVisible);
+    const fillinMenuOptionCount = fillinDropdownTriggers.reduce(
+      (count, trigger) => count + getCustomDropdownOptions(trigger, roots).length,
+      0
+    );
     return {
       version: PMA_VERSION,
       responded: true,
@@ -807,6 +806,8 @@
       multipleChoiceGroupCount: choiceGroups.length,
       nativeDropdownCount: choiceGroups.filter((group) => group.kind === "native-select").length,
       customDropdownCount: choiceGroups.filter((group) => group.kind === "custom-dropdown").length,
+      fillinDropdownTriggerCount: fillinDropdownTriggers.length,
+      fillinMenuOptionCount,
       multipleChoicePreviews: choiceGroups.slice(0, 3).map((group, groupIndex) =>
         `${group.kind || "radio"} group ${groupIndex + 1}: ${group.choices.map((choice) => `${choice.label}. ${choice.text}`).join(" | ")}`.slice(0, 600)
       ),
@@ -975,6 +976,24 @@
     return { ok: actual === String(answer), state: null };
   }
 
+  function dropdownTriggerValue(trigger) {
+    const fillin = trigger?.closest?.(".xlFillin");
+    const dynamicValue = fillin?.querySelector?.(".xlFillinInputValueAriaLabelNode");
+    const visibleValue = trigger?.querySelector?.(
+      ".xlFillinItem span:not(.xlFillinArrow), .dijitSelectLabel, .dijitButtonText"
+    );
+    const candidates = [
+      visibleValue?.innerText,
+      visibleValue?.textContent,
+      trigger?.getAttribute?.("aria-valuetext"),
+      dynamicValue?.innerText,
+      dynamicValue?.textContent,
+      trigger?.innerText,
+      trigger?.textContent
+    ];
+    return candidates.map(cleanText).find(Boolean) || "";
+  }
+
   async function selectMultipleChoice(groupIndex, choiceIndex) {
     const roots = getSearchRoots();
     const groups = getMultipleChoiceGroups(roots);
@@ -1004,24 +1023,18 @@
 
       if (group.kind === "custom-dropdown") {
         const trigger = group.trigger || group.element;
-        const beforeValue = cleanText(
-          trigger.getAttribute("aria-valuetext") ||
-          trigger.querySelector?.(".dijitSelectLabel, .dijitButtonText")?.textContent ||
-          trigger.getAttribute("aria-label") ||
-          trigger.innerText ||
-          trigger.textContent ||
-          ""
-        );
+        const beforeValue = dropdownTriggerValue(trigger);
         let optionNodes = getCustomDropdownOptions(trigger, getSearchRoots());
-        let option = optionNodes[Number(choiceIndex)];
+        const optionIndex = Number.isInteger(choice.optionIndex) ? choice.optionIndex : Number(choiceIndex);
+        let option = optionNodes[optionIndex];
         if (!option || !isVisible(option)) {
           trigger.scrollIntoView?.({ block: "center", inline: "nearest" });
           trigger.focus?.();
           trigger.click();
           await new Promise((resolve) => setTimeout(resolve, 120));
           optionNodes = getCustomDropdownOptions(trigger, getSearchRoots());
-          option = optionNodes[Number(choiceIndex)] || optionNodes.find((node) =>
-            cleanText(node.getAttribute("aria-label") || node.innerText || node.textContent || "") === choice.text
+          option = optionNodes[optionIndex] || optionNodes.find((node) =>
+            dropdownUtils.readOptionText(node, getSearchRoots()) === choice.text
           );
         }
         if (!option) {
@@ -1030,14 +1043,7 @@
         option.scrollIntoView?.({ block: "nearest" });
         option.click();
         await new Promise((resolve) => setTimeout(resolve, 80));
-        const currentValue = cleanText(
-          trigger.getAttribute("aria-valuetext") ||
-          trigger.querySelector?.(".dijitSelectLabel, .dijitButtonText")?.textContent ||
-          trigger.getAttribute("aria-label") ||
-          trigger.innerText ||
-          trigger.textContent ||
-          ""
-        );
+        const currentValue = dropdownTriggerValue(trigger);
         const selected = option.getAttribute("aria-selected") === "true" ||
           option.getAttribute("aria-checked") === "true" ||
           /\b(selected|checked|active)\b/i.test(String(option.className || ""));

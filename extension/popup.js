@@ -124,6 +124,8 @@ function sanitizeDiagnostics(diagnostics) {
         multipleChoiceGroupCount: safeNumber(frame.multipleChoiceGroupCount),
         nativeDropdownCount: safeNumber(frame.nativeDropdownCount),
         customDropdownCount: safeNumber(frame.customDropdownCount),
+        fillinDropdownTriggerCount: safeNumber(frame.fillinDropdownTriggerCount),
+        fillinMenuOptionCount: safeNumber(frame.fillinMenuOptionCount),
         openShadowRootCount: safeNumber(frame.shadowRootCount),
         mathNodeCount: safeNumber(frame.mathNodeCount),
         canvasCount: safeNumber(frame.canvasCount),
@@ -147,7 +149,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.2.5" },
+    extension: { name: "Pearson Math Assistant", version: "0.2.6" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -410,6 +412,7 @@ function renderDiagnostics(diagnostics) {
       lines.push(`  Equation-editor fields: ${frame.equationEditorFieldCount ?? 0}`);
       if (frame.answerFieldPreviews?.length) lines.push(`  Field samples: ${frame.answerFieldPreviews.join(", ")}`);
       lines.push(`  Multiple-choice groups: ${frame.multipleChoiceGroupCount ?? 0}`);
+      lines.push(`  Fill-in dropdown triggers / menu options: ${frame.fillinDropdownTriggerCount ?? 0} / ${frame.fillinMenuOptionCount ?? 0}`);
       if (frame.multipleChoicePreviews?.length) {
         for (const group of frame.multipleChoicePreviews) lines.push(`  Choices: ${group}`);
       }

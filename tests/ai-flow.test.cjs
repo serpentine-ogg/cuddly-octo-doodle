@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 
 const { buildPrompt } = require("../extension/prompt-builder.js");
 const { parseResponse, parseJsonObject } = require("../extension/response-parser.js");
+const dropdownUtils = require("../extension/dropdown-utils.js");
 
 const scan = {
   questionText: "Find (f-g)(x) and its domain.",
@@ -173,4 +174,45 @@ assert.equal(dropdownResponse.choices[0].kind, "native-select");
 assert.equal(dropdownResponse.choices[0].groupLabel, "First dropdown");
 assert.equal(dropdownResponse.choices[0].choiceIndex, 1);
 
-process.stdout.write("AI prompt and response validation tests passed.\n");
+// Pearson xlFillin/Dijit options expose whitespace-only aria-label attributes;
+// their visible answer text is stored in the nested .dijitMenuItemLabel cell.
+function menuOption(id, ariaLabel, labelText) {
+  return {
+    id,
+    className: "dijitReset dijitMenuItem",
+    innerText: labelText,
+    textContent: labelText,
+    disabled: false,
+    getAttribute(name) {
+      if (name === "aria-label") return ariaLabel;
+      if (name === "aria-selected" || name === "aria-checked" || name === "aria-labelledby" ||
+          name === "data-label" || name === "data-value" || name === "data-option-value") return null;
+      return null;
+    },
+    querySelector(selector) {
+      return selector.includes(".dijitMenuItemLabel")
+        ? { innerText: labelText, textContent: labelText }
+        : null;
+    }
+  };
+}
+const xlFillinOptions = [
+  menuOption("FL1_blank", "empty selection", " "),
+  menuOption("FL1-0", " ", "miles per hour."),
+  menuOption("FL1-1", " ", "feet."),
+  menuOption("FL1-2", " ", "miles.")
+];
+const xlFillinChoices = dropdownUtils.buildChoices(xlFillinOptions, []);
+assert.deepEqual(
+  xlFillinChoices.map((choice) => ({ index: choice.index, optionIndex: choice.optionIndex, text: choice.text })),
+  [
+    { index: 0, optionIndex: 1, text: "miles per hour." },
+    { index: 1, optionIndex: 2, text: "feet." },
+    { index: 2, optionIndex: 3, text: "miles." }
+  ],
+  "Pearson xlFillin option text must fall back from blank aria-label to .dijitMenuItemLabel while preserving the DOM option index."
+);
+assert.equal(dropdownUtils.readOptionText(menuOption("test", " ", "units"), []), "units");
+assert.equal(dropdownUtils.isPlaceholderOption("empty selection", 0), true);
+
+process.stdout.write("AI prompt, response validation, and Pearson dropdown utility tests passed.\n");

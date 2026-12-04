@@ -41,7 +41,7 @@ async function injectScanner(tabId, frameId) {
   try {
     const injected = await browser.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
-      files: ["content.js"]
+      files: ["dropdown-utils.js", "content.js"]
     });
     const frameResult = injected?.find((item) => item.frameId === frameId) || injected?.[0];
     if (frameResult?.error) return { injected: false, error: String(frameResult.error?.message || frameResult.error).slice(0, 240) };
@@ -113,12 +113,14 @@ async function saveAiJob(job) {
 async function registerEmbeddedFrameScanner() {
   try {
     const existing = await browser.scripting.getRegisteredContentScripts({ ids: [REGISTERED_SCRIPT_ID] });
-    if (existing?.length) return { ok: true, newlyRegistered: false, detail: "Already registered for embedded frames." };
+    if (existing?.length) {
+      await browser.scripting.unregisterContentScripts({ ids: [REGISTERED_SCRIPT_ID] });
+    }
 
     await browser.scripting.registerContentScripts([{
       id: REGISTERED_SCRIPT_ID,
       matches: SCAN_ORIGINS,
-      js: ["content.js"],
+      js: ["dropdown-utils.js", "content.js"],
       allFrames: true,
       // Firefox accepts matchOriginAsFallback for inherited and opaque embedded-frame origins.
       matchOriginAsFallback: true,
@@ -202,7 +204,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
         return {
           ok: false,
           error: "MyLab and TDX page access are both required. Use Read current question and approve the Firefox permission prompt.",
-          diagnostics: { version: "0.2.5", tabHost: tabInfo.host, frameCount: 0, respondingFrameCount: 0, permissions, frames: [] }
+          diagnostics: { version: "0.2.6", tabHost: tabInfo.host, frameCount: 0, respondingFrameCount: 0, permissions, frames: [] }
         };
       }
 
@@ -247,7 +249,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
         .map((item) => ({ ...item.result, frameId: item.frameId, frameHost: item.host }));
 
       const diagnostics = {
-        version: "0.2.5",
+        version: "0.2.6",
         tabHost: tabInfo.host,
         frameCount: frames.length,
         respondingFrameCount: responding.length,
