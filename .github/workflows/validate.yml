@@ -30,3 +30,17 @@ jobs:
         run: python scripts/validate_repo.py
       - name: Run Firefox extension linter
         run: npx --yes web-ext@8 lint --source-dir=extension --self-hosted
+      - name: Build temporary test ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./extension/manifest.json').version")"
+          cd extension
+          zip -q -r "../pearson-math-assistant-test-${VERSION}.zip" .
+      - name: Upload temporary test ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: pearson-math-assistant-test-${{ github.sha }}
+          path: pearson-math-assistant-test-*.zip
+          if-no-files-found: error
+          retention-days: 14
