@@ -1,7 +1,18 @@
 {
   "addons": {
     "{912c2801-c8cc-43b1-ade7-1756b4cdb516}": {
-      "updates": []
+      "updates": [
+        {
+          "version": "0.1.22",
+          "update_link": "https://github.com/serpentine-ogg/cuddly-octo-doodle/releases/download/v0.1.22/pearson-math-assistant-0.1.22.xpi",
+          "update_hash": "sha256:e6754a8d219a395e9044a2da9d4028f863f8eb9a091ccd1d45712ddab4a4f585",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "128.0"
+            }
+          }
+        }
+      ]
     }
   }
 }
