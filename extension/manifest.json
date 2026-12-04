@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Pearson Math Assistant",
+  "version": "0.1.22",
+  "description": "Reads MyLab Math prompts, solves supported question types, and fills or selects an answer when you choose.",
+  "permissions": [
+    "tabs",
+    "webNavigation",
+    "scripting",
+    "clipboardWrite"
+  ],
+  "optional_host_permissions": [
+    "https://mylab.pearson.com/*",
+    "https://tdx.acs.pearson.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "Pearson Math Assistant",
+    "default_popup": "popup.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{912c2801-c8cc-43b1-ade7-1756b4cdb516}",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      },
+      "update_url": "https://raw.githubusercontent.com/serpentine-ogg/cuddly-octo-doodle/main/updates.json"
+    }
+  }
+}

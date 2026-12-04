@@ -1,0 +1,32 @@
+name: Validate extension
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in extension/*.js; do
+            node --check "$file"
+          done
+      - name: Validate manifests and repository layout
+        run: python scripts/validate_repo.py
+      - name: Run Firefox extension linter
+        run: npx --yes web-ext@8 lint --source-dir=extension --self-hosted

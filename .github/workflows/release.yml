@@ -1,0 +1,136 @@
+name: Sign and publish Firefox update
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate release tag and source
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./extension/manifest.json').version")"
+          TAG="${{ github.event.release.tag_name }}"
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "Tag $TAG does not match extension version $VERSION" >&2
+            exit 1
+          fi
+          python scripts/validate_repo.py
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in extension/*.js; do
+            node --check "$file"
+          done
+
+      - name: Install web-ext
+        run: npm install --global web-ext@8
+
+      - name: Lint extension
+        run: web-ext lint --source-dir=extension --self-hosted
+
+      - name: Sign extension through Mozilla AMO (unlisted)
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: |
+          if [[ -z "$AMO_API_KEY" || -z "$AMO_API_SECRET" ]]; then
+            echo "Missing AMO_API_KEY or AMO_API_SECRET repository secrets." >&2
+            exit 1
+          fi
+          web-ext sign \
+            --source-dir=extension \
+            --artifacts-dir=web-ext-artifacts \
+            --channel=unlisted \
+            --api-key="$AMO_API_KEY" \
+            --api-secret="$AMO_API_SECRET"
+
+      - name: Prepare signed XPI and update manifest
+        id: update
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          XPI_SOURCE="$(find web-ext-artifacts -maxdepth 1 -type f -name '*.xpi' -print -quit)"
+          if [[ -z "$XPI_SOURCE" ]]; then
+            echo "Mozilla signing completed without an XPI artifact." >&2
+            exit 1
+          fi
+          XPI_NAME="pearson-math-assistant-${VERSION}.xpi"
+          mkdir -p release-assets
+          cp "$XPI_SOURCE" "release-assets/$XPI_NAME"
+          HASH="$(sha256sum "release-assets/$XPI_NAME" | awk '{print $1}')"
+          DOWNLOAD_URL="https://github.com/${REPOSITORY}/releases/download/${TAG}/${XPI_NAME}"
+          ADDON_ID="$(python -c "import json; print(json.load(open('extension/manifest.json'))['browser_specific_settings']['gecko']['id'])")"
+          python - "$ADDON_ID" "$VERSION" "$DOWNLOAD_URL" "$HASH" "$RUNNER_TEMP/updates.json" <<'PY'
+          import json, sys
+          addon_id, version, download_url, sha256, output = sys.argv[1:]
+          manifest = {
+              "addons": {
+                  addon_id: {
+                      "updates": [
+                          {
+                              "version": version,
+                              "update_link": download_url,
+                              "update_hash": "sha256:" + sha256,
+                              "applications": {"gecko": {"strict_min_version": "128.0"}},
+                          }
+                      ]
+                  }
+              }
+          }
+          with open(output, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          echo "xpi_name=$XPI_NAME" >> "$GITHUB_OUTPUT"
+          echo "updates_file=$RUNNER_TEMP/updates.json" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed XPI to this GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            "release-assets/pearson-math-assistant-$VERSION.xpi" \
+            --clobber
+
+      - name: Publish Firefox update manifest to default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          UPDATES_FILE: ${{ steps.update.outputs.updates_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONTENT="$(base64 -w 0 "$UPDATES_FILE")"
+          API_PATH="repos/${GITHUB_REPOSITORY}/contents/updates.json"
+          CURRENT_SHA="$(gh api "${API_PATH}?ref=${DEFAULT_BRANCH}" --jq '.sha')"
+          gh api --method PUT "$API_PATH" \
+            -f message="Publish Firefox update manifest for ${GITHUB_REF_NAME}" \
+            -f content="$CONTENT" \
+            -f sha="$CURRENT_SHA" \
+            -f branch="$DEFAULT_BRANCH" >/dev/null
