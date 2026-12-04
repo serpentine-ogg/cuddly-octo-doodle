@@ -909,9 +909,237 @@
     };
   }
 
-  function solveText(text, multipleChoiceGroups = []) {
+  function parseNamedFunctionDefinition(source, name) {
+    const escapedName = name.replace(/[.*+?^$={}|[\]\\]/g, "\\  function solveText(text, multipleChoiceGroups = []) {");
+    const nextDefinition = "(?=\\s+\\b[fg]\\s+left\\s+parenthesis\\s+x\\s+right\\s+parenthesis\\s+equals|\\s+\\b[fg]\\s*\\(\\s*x\\s*\\)\\s*(?:equals|=)|$)";
+    const spokenPattern = new RegExp(
+      "\\b" + escapedName + "\\s+left\\s+parenthesis\\s+x\\s+right\\s+parenthesis\\s+equals\\s+([\\s\\S]*?)" + nextDefinition,
+      "i"
+    );
+    let match = String(source || "").match(spokenPattern);
+    if (match?.[1]) {
+      const expression = spokenMathPartToExpression(match[1]);
+      try {
+        const coefficients = trimPoly(parseExpression(expression));
+        if (coefficients.length <= 4) return { expression, coefficients };
+      } catch { /* Try a plain f(x)=... representation below. */ }
+    }
+
+    const simplePattern = new RegExp(
+      "\\b" + escapedName + "\\s*\\(\\s*x\\s*\\)\\s*(?:equals|=)\\s*([^;\\n]+)",
+      "i"
+    );
+    match = String(source || "").match(simplePattern);
+    if (match?.[1]) {
+      const raw = match[1].trim();
+      // Avoid misreading a flattened accessibility fallback such as "8x2"
+      // as 16x. Prefer the spoken "8 x squared" representation when available.
+      if (!/x\\s*\\d+\\b/i.test(raw)) {
+        const expression = spokenMathPartToExpression(raw);
+        try {
+          const coefficients = trimPoly(parseExpression(expression));
+          if (coefficients.length <= 4) return { expression, coefficients };
+        } catch { /* Not a supported polynomial definition. */ }
+      }
+    }
+    return null;
+  }
+
+  function normalizeFunctionOperationText(source) {
+    return String(source || "")
+      .replace(/[\\u200b-\\u200f\\ufeff]/g, "")
+      .replace(/\\bstartfraction\\b|\\bendfraction\\b/gi, " ")
+      .replace(/\\bleft\\s+parenthesis\\b/gi, "(")
+      .replace(/\\bright\\s+parenthesis\\b/gi, ")")
+      .replace(/\\bplus\\b/gi, "+")
+      .replace(/\\bminus\\b/gi, "-")
+      .replace(/\\b(?:times|multiplied\\s+by|dot)\\b/gi, "*")
+      .replace(/\\b(?:divided\\s+by|over)\\b/gi, "/")
+      .replace(/[×·⋅•]/g, "*")
+      .replace(/[−–—]/g, "-")
+      .replace(/\\s+/g, " ")
+      .trim();
+  }
+
+  function findRequestedFunctionOperation(source) {
+    const normalized = normalizeFunctionOperationText(source);
+    let match = normalized.match(/\\(\\s*([fg])\\s*([+\\-*/])\\s*([fg])\\s*\\)\\s*\\(\\s*([^)]*?)\\s*\\)/i);
+    if (!match) {
+      match = normalized.match(/\\b([fg])\\s*([+\\-*/])\\s*([fg])\\s*\\(\\s*([^)]*?)\\s*\\)/i);
+    }
+    if (!match) {
+      match = normalized.match(/\\b([fg])\\s*([+\\-*/])\\s*([fg])\\b/i);
+    }
+    if (!match) return null;
+    return {
+      numeratorName: match[1].toLowerCase(),
+      operator: match[2],
+      denominatorName: match[3].toLowerCase(),
+      argument: typeof match[4] === "string" ? match[4].trim() : ""
+    };
+  }
+
+  function formatPolynomialExpression(coefficients) {
+    const poly = trimPoly(coefficients || [0]);
+    const terms = [];
+    for (let power = poly.length - 1; power >= 0; power -= 1) {
+      const coefficient = poly[power] || 0;
+      if (Math.abs(coefficient) < 1e-12) continue;
+      const magnitude = Math.abs(coefficient);
+      let body;
+      if (power === 0) {
+        body = formatNumber(magnitude);
+      } else {
+        const coefficientText = Math.abs(magnitude - 1) < 1e-12 ? "" : formatNumber(magnitude);
+        body = `${coefficientText}x${power >= 2 ? `^${power}` : ""}`;
+      }
+      if (!terms.length) terms.push(coefficient < 0 ? `-${body}` : body);
+      else terms.push(coefficient < 0 ? `- ${body}` : `+ ${body}`);
+    }
+    return terms.join(" ") || "0";
+  }
+
+  function evaluatePolynomial(coefficients, x) {
+    let value = 0;
+    for (let i = coefficients.length - 1; i >= 0; i -= 1) value = value * x + coefficients[i];
+    return value;
+  }
+
+  function parseOperationArgument(argument) {
+    const cleaned = String(argument || "").trim();
+    if (!cleaned || /^x$/i.test(cleaned)) return { isVariable: true, value: null };
+    const parsed = parseExpression(spokenMathPartToExpression(cleaned));
+    if (parsed.length !== 1 || !Number.isFinite(parsed[0])) {
+      throw new Error(`The requested input value "${cleaned}" is not a supported number.`);
+    }
+    return { isVariable: false, value: parsed[0] };
+  }
+
+  function solveFunctionOperations(text, scanContext = {}) {
+    const source = String(text || "").replace(/[\\u200b-\\u200f\\ufeff]/g, "");
+    if (!/for\\s+the\\s+given\\s+functions?\\s+f\\s+and\\s+g/i.test(source) ||
+        !/complete\\s+parts?\\s*\\(?\\s*a\\s*\\)?\\s*[-–]\\s*\\(?\\s*h\\s*\\)?/i.test(source)) return null;
+
+    const f = parseNamedFunctionDefinition(source, "f");
+    const g = parseNamedFunctionDefinition(source, "g");
+    if (!f || !g) {
+      return {
+        ok: false,
+        type: "Function operations",
+        error: "The scanner recognized a two-function exercise, but could not parse both function definitions. The accessible function text may be incomplete."
+      };
+    }
+
+    const activeSubpartText = String(scanContext.activeSubpartText || "");
+    let requested = findRequestedFunctionOperation(activeSubpartText) || findRequestedFunctionOperation(source);
+    const activePartNumber = Number.isInteger(scanContext.activePartNumber) ? scanContext.activePartNumber : null;
+    const partLetters = "abcdefgh";
+    const partKey = activePartNumber && activePartNumber >= 1 && activePartNumber <= 8
+      ? partLetters[activePartNumber - 1]
+      : "";
+
+    if (!requested && activePartNumber && activePartNumber <= 4) {
+      const defaults = [
+        { numeratorName: "f", operator: "+", denominatorName: "g", argument: "x" },
+        { numeratorName: "f", operator: "-", denominatorName: "g", argument: "x" },
+        { numeratorName: "f", operator: "*", denominatorName: "g", argument: "x" },
+        { numeratorName: "f", operator: "/", denominatorName: "g", argument: "x" }
+      ];
+      requested = defaults[activePartNumber - 1];
+    }
+
+    if (!requested) {
+      return {
+        ok: false,
+        type: "Function operations",
+        error: "I found f(x) and g(x), but the active subpart instruction was not detected. The scanner needs the current part prompt, such as (f+g)(x), before it can choose an operation safely."
+      };
+    }
+
+    const first = requested.numeratorName === "f" ? f : g;
+    const second = requested.denominatorName === "f" ? f : g;
+    const operationName = { "+": "sum", "-": "difference", "*": "product", "/": "quotient" }[requested.operator];
+    if (!operationName) return null;
+
+    const domainRequested = /\\bwhat\\s+is\\s+the\\s+domain\\b|\\bfind\\s+the\\s+domain\\b|\\bdomain\\s+of\\s*\\(?\\s*[fg]\\s*[+\\-*/]\\s*[fg]/i.test(activeSubpartText || source);
+    const argument = parseOperationArgument(requested.argument);
+    let expression;
+    let answer;
+    let domain = "all real numbers";
+    const steps = [
+      `Given f(x) = ${f.expression} and g(x) = ${g.expression}.`,
+      `Requested operation: (${requested.numeratorName} ${requested.operator} ${requested.denominatorName})(${argument.isVariable ? "x" : formatNumber(argument.value)}).`
+    ];
+
+    if (requested.operator === "+") {
+      const result = addPoly(first.coefficients, second.coefficients);
+      expression = formatPolynomialExpression(result);
+    } else if (requested.operator === "-") {
+      const result = addPoly(first.coefficients, second.coefficients, -1);
+      expression = formatPolynomialExpression(result);
+    } else if (requested.operator === "*") {
+      try {
+        expression = formatPolynomialExpression(multiplyPoly(first.coefficients, second.coefficients));
+      } catch (error) {
+        return { ok: false, type: "Function operations", error: String(error?.message || error) };
+      }
+    } else {
+      const denominatorRoots = realPolynomialRoots(second.coefficients);
+      if (trimPoly(second.coefficients).length === 1 && Math.abs(second.coefficients[0]) < 1e-12) {
+        domain = "no real values (the denominator is always zero)";
+      } else if (denominatorRoots.length) {
+        domain = `x ≠ ${denominatorRoots.map(formatNumber).join(", x ≠ ")}`;
+      }
+      expression = `(${formatPolynomialExpression(first.coefficients)})/(${formatPolynomialExpression(second.coefficients)})`;
+    }
+
+    if (argument.isVariable) {
+      answer = expression;
+      steps.push(`Simplified expression: ${answer}.`);
+      if (requested.operator === "/") steps.push(`Domain restriction: ${domain}.`);
+      else steps.push("Both input functions are polynomials, so the domain is all real numbers.");
+    } else {
+      const firstValue = evaluatePolynomial(first.coefficients, argument.value);
+      const secondValue = evaluatePolynomial(second.coefficients, argument.value);
+      let value;
+      if (requested.operator === "+") value = firstValue + secondValue;
+      else if (requested.operator === "-") value = firstValue - secondValue;
+      else if (requested.operator === "*") value = firstValue * secondValue;
+      else {
+        if (Math.abs(secondValue) < 1e-12) {
+          return { ok: false, type: "Function operations", error: `The denominator is zero at x = ${formatNumber(argument.value)}, so this quotient is undefined there.` };
+        }
+        value = firstValue / secondValue;
+      }
+      answer = formatNumber(value);
+      steps.push(`f(${formatNumber(argument.value)}) = ${formatNumber(firstValue)}.`);
+      steps.push(`g(${formatNumber(argument.value)}) = ${formatNumber(secondValue)}.`);
+      steps.push(`Result: ${answer}.`);
+    }
+
+    const result = {
+      ok: true,
+      type: "Function operations",
+      source: `(${requested.numeratorName} ${requested.operator} ${requested.denominatorName})(${argument.isVariable ? "x" : formatNumber(argument.value)})`,
+      answer,
+      domain,
+      steps
+    };
+    if (domainRequested) {
+      result.answer = domain;
+      result.domain = domain;
+      result.fieldAnswers = { domain };
+    } else if (partKey) {
+      result.fieldAnswers = { [partKey]: answer };
+    }
+    return result;
+  }
+
+  function solveText(text, multipleChoiceGroups = [], scanContext = {}) {
     const functionEvaluationResult = solveFunctionEvaluations(text);
     if (functionEvaluationResult) return functionEvaluationResult;
+    const functionOperationsResult = solveFunctionOperations(text, scanContext);
+    if (functionOperationsResult) return functionOperationsResult;
     const relationResult = solveRelationDomainRange(text, multipleChoiceGroups);
     if (relationResult) return relationResult;
     const functionResult = solveFunctionDefinition(text, multipleChoiceGroups);
