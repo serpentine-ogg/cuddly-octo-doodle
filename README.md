@@ -7,13 +7,18 @@ Firefox extension for Pearson MyLab Math with an AI-assisted question workflow.
 1. Open the MyLab question in Firefox and open a ChatGPT conversation in another tab in the same Firefox window.
 2. Click **Read current question** in the extension.
 3. Review the detected question, then click **Ask ChatGPT and read response**.
-4. Approve the optional `chatgpt.com` site permission when Firefox requests it.
-5. The extension sends the sanitized question context to the open ChatGPT conversation and waits for a response.
-6. The response must be valid JSON and may refer only to field IDs created by the Pearson scan.
-7. Review the proposed answers in the extension and click **Fill reviewed answers in Pearson**.
-8. Confirm the answers rendered correctly in MyLab. The extension never clicks Check Answer, Submit, or Next.
+4. In the toolbar popup, click **Open persistent workspace**. Use the Firefox sidebar for the rest of the workflow; unlike the popup, it stays open when you click in other tabs.
+5. Scan from the sidebar, then approve the optional `chatgpt.com` site permission when Firefox requests it.
+6. The extension sends the sanitized question context to the open ChatGPT conversation and waits for a response. Progress and the latest response are saved in Firefox's session storage.
+7. The response must be valid JSON and may refer only to field IDs created by the Pearson scan.
+8. Review the proposed answers in the sidebar and click **Fill reviewed answers in Pearson**.
+9. Confirm the answers rendered correctly in MyLab. The extension never clicks Check Answer, Submit, or Next.
 
 The extension uses the ChatGPT website you are already signed into. It does not require an OpenAI API key or a separate API backend.
+
+## Persistent workspace and saved progress
+
+Use **Open persistent workspace** from the toolbar popup to open the Firefox sidebar. The sidebar remains available when you click Pearson or ChatGPT and does not disappear like the small toolbar popup. The extension saves the latest scan, proposed answers, and ChatGPT job status in `browser.storage.session`, so closing/reopening the sidebar or toolbar popup during the same Firefox session restores progress. Session storage is memory-only and is cleared when Firefox exits. **Clear saved session** removes the saved question and response immediately.
 
 ## Manual fallback
 
@@ -57,7 +62,8 @@ Do not put these secrets into source code, issues, diagnostic reports, or this c
 
 ## Limitations
 
-- ChatGPT website selectors are not a stable public extension API. The bridge uses best-effort DOM selectors and includes a manual fallback.
+- ChatGPT website selectors are not a stable public extension API. The bridge compares assistant-message text snapshots, reports connection/generation progress, and times out with a manual fallback if the response cannot be found.
+- Use the persistent Firefox sidebar rather than the toolbar popup for long requests. The popup closes by browser design when it loses focus.
 - The current capture preserves relevant HTML and accessible math markup but does not yet upload screenshots or image pixels for graph-based questions.
 - Fields must be visible and detected in the scanned Pearson frame. The extension will not invent missing fields or fill a field whose signature changed after the scan.
 - Review answers and verify Pearson's rendered equation editor before checking the work.

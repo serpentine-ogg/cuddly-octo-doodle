@@ -6,7 +6,8 @@ Firefox extension for Pearson MyLab Math question capture, AI-assisted solving t
 
 - Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, and multiple-choice options.
 - Sends a generated prompt to an already-open ChatGPT tab after the user grants optional `chatgpt.com` access.
-- Waits for ChatGPT's response and validates its JSON locally.
+- Waits for ChatGPT's response using assistant-message text snapshots rather than relying only on DOM-node identity, and reports connection/generation progress.
+- Saves the current question, job state, and response in browser-session storage so closing the popup or hiding the sidebar does not discard progress.
 - Maps answers only to temporary field IDs created during the scan. Unknown IDs, duplicate field answers, invalid choice indexes, and malformed responses are rejected.
 - Shows proposed answers before entry and fills them only after the user clicks the fill button.
 - Provides a manual fallback: copy the prompt, send it manually in ChatGPT, paste the JSON response, and parse it in the extension.
@@ -19,6 +20,12 @@ Firefox extension for Pearson MyLab Math question capture, AI-assisted solving t
 - The existing local arithmetic/function solvers and sanitized diagnostic report.
 - Multiple-choice selection and user-triggered answer entry.
 
+## Persistent workspace
+
+The small toolbar popup closes when it loses focus. Click **Open persistent workspace** to open the Firefox sidebar and use that for scanning, ChatGPT requests, and answer entry. The sidebar stays available as you switch between MyLab and ChatGPT.
+
+The latest scan, ChatGPT job status, and received answer are saved in Firefox `storage.session`. This state survives closing the toolbar popup and hiding/reopening the sidebar, but is cleared when Firefox exits or the extension is disabled. Use **Clear saved session** to erase the saved question and response sooner.
+
 ## Install a temporary test build
 
 1. Extract the unsigned test ZIP.
@@ -26,10 +33,11 @@ Firefox extension for Pearson MyLab Math question capture, AI-assisted solving t
 3. Remove any previous temporary Pearson Math Assistant build.
 4. Choose **Load Temporary Add-on** and select the extracted folder's `manifest.json`.
 5. Refresh MyLab Math and open a question.
-6. Open ChatGPT in another tab in the same Firefox window and sign in.
-7. Click **Read current question**, review the detected prompt, then click **Ask ChatGPT and read response**.
-8. Review the suggested answers and click **Fill reviewed answers in Pearson**.
-9. Confirm that the answers rendered correctly in MyLab before checking the part.
+6. Open the extension toolbar popup and click **Open persistent workspace**.
+7. Open ChatGPT in another tab in the same Firefox window and sign in.
+8. Click **Read current question** in the sidebar, review the detected prompt, then click **Ask ChatGPT and read response**.
+9. Review the suggested answers and click **Fill reviewed answers in Pearson**.
+10. Confirm that the answers rendered correctly in MyLab before checking the part.
 
 The temporary ZIP is unsigned and is for testing through `about:debugging`. It is not a permanent `.xpi` install.
 
@@ -49,10 +57,12 @@ The current capture includes accessible MathML/SVG markup and image alt text, bu
 
 ## Safety and limitations
 
-- ChatGPT website DOM selectors are not a stable public API. UI changes can break automatic prompt entry or response reading. Use the copy/paste fallback when needed.
+- The toolbar popup is transient and closes on blur; use the persistent Firefox sidebar for longer workflows.
+- ChatGPT website DOM selectors are not a stable public API. The bridge compares message text as it changes, reports progress, and times out with a useful fallback if it cannot locate a response. Use the copy/paste fallback when needed.
 - The extension fills only answer IDs from the latest scan and rejects unknown or duplicate field IDs.
 - A field signature is checked again before entry. Rescan if the active Pearson step changes.
 - The extension never clicks Check Answer, Submit, or Next.
+- Workspace progress uses Firefox session storage, which is memory-only and cleared when Firefox exits. The **Clear saved session** button erases it earlier.
 - AI-generated answers may be incorrect. Review the proposed solution and the visible MyLab fields before checking your work.
 
 ## Debug reports

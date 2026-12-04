@@ -32,7 +32,7 @@ updates = json.loads(updates_path.read_text(encoding="utf-8"))
 if addon_id not in updates.get("addons", {}):
     errors.append("updates.json does not contain this extension's add-on ID")
 
-required = ["background.js", "content.js", "popup.js", "popup.html", "popup.css", "solver.js", "prompt-builder.js", "response-parser.js", "chatgpt-bridge.js"]
+required = ["background.js", "content.js", "popup.js", "popup.html", "popup.css", "sidebar.html", "sidebar.css", "solver.js", "prompt-builder.js", "response-parser.js", "chatgpt-bridge.js"]
 for name in required:
     if not (EXT / name).is_file():
         errors.append(f"Missing extension/{name}")

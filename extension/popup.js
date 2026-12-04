@@ -293,6 +293,7 @@ async function restoreWorkspaceState() {
       currentAiResponse = state.currentAiResponse || null;
       currentAiPrompt = String(state.currentAiPrompt || "");
       currentAiJobId = String(state.currentAiJobId || "");
+      handledAiJobId = currentAiResponse ? currentAiJobId : "";
       latestDiagnostics = state.latestDiagnostics || currentScan.diagnostics || null;
 
       questionTextNode.textContent = currentScan.questionText || "No readable question text was found.";
