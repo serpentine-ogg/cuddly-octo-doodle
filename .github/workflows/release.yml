@@ -3,6 +3,13 @@ name: Sign and publish Firefox update
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub Release tag to sign (for example v0.1.22)"
+        required: true
+        default: "v0.1.22"
+        type: string
 
 permissions:
   contents: write
@@ -25,13 +32,18 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./extension/manifest.json').version")"
-          TAG="${{ github.event.release.tag_name }}"
+          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${{ inputs.release_tag }}"
+          fi
           if [[ "$TAG" != "v$VERSION" ]]; then
             echo "Tag $TAG does not match extension version $VERSION" >&2
             exit 1
           fi
           python scripts/validate_repo.py
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Check JavaScript syntax
         shell: bash
@@ -68,7 +80,7 @@ jobs:
         env:
           VERSION: ${{ steps.metadata.outputs.version }}
           REPOSITORY: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ steps.metadata.outputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
@@ -112,7 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.metadata.outputs.version }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ steps.metadata.outputs.tag }}
         run: |
           gh release upload "$TAG" \
             "release-assets/pearson-math-assistant-$VERSION.xpi" \
@@ -130,7 +142,7 @@ jobs:
           API_PATH="repos/${GITHUB_REPOSITORY}/contents/updates.json"
           CURRENT_SHA="$(gh api "${API_PATH}?ref=${DEFAULT_BRANCH}" --jq '.sha')"
           gh api --method PUT "$API_PATH" \
-            -f message="Publish Firefox update manifest for ${GITHUB_REF_NAME}" \
+            -f message="Publish Firefox update manifest for ${TAG}" \
             -f content="$CONTENT" \
             -f sha="$CURRENT_SHA" \
             -f branch="$DEFAULT_BRANCH" >/dev/null
