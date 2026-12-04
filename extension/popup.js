@@ -696,6 +696,10 @@ parseManualAiResponseButton.addEventListener("click", () => {
 
 askChatGPTButton.addEventListener("click", async () => {
   if (!currentScan) return;
+  // Firefox requires optional host permission requests to start directly in
+  // the user gesture. Start the request before any awaited state persistence.
+  const permissionRequest = browser.permissions.request({ origins: CHATGPT_ORIGINS })
+    .then((granted) => ({ granted }), (error) => ({ error }));
   askChatGPTButton.disabled = true;
   currentAiResponse = null;
   currentAiJobId = "";
@@ -705,7 +709,9 @@ askChatGPTButton.addEventListener("click", async () => {
   setStatus("Preparing the question for ChatGPT…");
   await saveWorkspaceState();
   try {
-    const granted = await browser.permissions.request({ origins: CHATGPT_ORIGINS });
+    const permissionResult = await permissionRequest;
+    if (permissionResult.error) throw permissionResult.error;
+    const granted = permissionResult.granted;
     if (!granted) {
       aiStatus.textContent = "ChatGPT permission was not granted. Use Copy prompt instead to continue manually.";
       setStatus("ChatGPT site access was not granted. The manual prompt option is still available.", true);
@@ -898,6 +904,10 @@ copyAllButton.addEventListener("click", async () => {
 });
 
 scanButton.addEventListener("click", async () => {
+  // Start the permission request synchronously in the click handler, before
+  // storage cleanup or any other await can consume Firefox's user activation.
+  const permissionRequest = browser.permissions.request({ origins: PEARSON_ORIGINS })
+    .then((granted) => ({ granted }), (error) => ({ error }));
   resetPanels();
   try { await browser.storage.session.remove([WORKSPACE_STATE_KEY, AI_JOB_STORAGE_KEY]); } catch { /* Continue with a fresh scan. */ }
   recordEvent("scan", "started");
@@ -907,10 +917,10 @@ scanButton.addEventListener("click", async () => {
   scanButton.disabled = true;
   setStatus("Reading the active MyLab page…");
   try {
-    // Call permissions.request immediately from this click handler. It resolves
-    // silently when already granted and prompts only when Pearson access is missing.
     setStatus("Checking access to the Pearson pages used by MyLab…");
-    const granted = await browser.permissions.request({ origins: PEARSON_ORIGINS });
+    const permissionResult = await permissionRequest;
+    if (permissionResult.error) throw permissionResult.error;
+    const granted = permissionResult.granted;
     if (!granted) {
       recordEvent("scan", "permission_denied", { failureCode: "permission_missing" });
       setStatus("Pearson access was not granted. Approve the Firefox prompt, then scan again.", true);
