@@ -234,6 +234,8 @@ async function saveWorkspaceState() {
         currentAiPrompt,
         currentAiJobId,
         latestDiagnostics,
+        manualAiResponse: manualAiResponse.value,
+        selectedFieldIndex: fieldSelect.value,
         mainStatus: statusNode.textContent,
         aiStatus: aiStatus.textContent
       }
@@ -295,6 +297,7 @@ async function restoreWorkspaceState() {
       currentAiJobId = String(state.currentAiJobId || "");
       handledAiJobId = currentAiResponse ? currentAiJobId : "";
       latestDiagnostics = state.latestDiagnostics || currentScan.diagnostics || null;
+      manualAiResponse.value = String(state.manualAiResponse || "");
 
       questionTextNode.textContent = currentScan.questionText || "No readable question text was found.";
       questionSection.classList.remove("hidden");
@@ -303,6 +306,10 @@ async function restoreWorkspaceState() {
       if (latestDiagnostics) renderDiagnostics(latestDiagnostics);
       if (currentSolution) renderSolution(currentSolution);
       populateFieldOptions(currentScan);
+      if (state.selectedFieldIndex && currentScan.fields?.some((field) => String(field.index) === String(state.selectedFieldIndex))) {
+        fieldSelect.value = String(state.selectedFieldIndex);
+        updateFillPreview();
+      }
       if (currentAiResponse) renderAiResponse(currentAiResponse);
       aiStatus.textContent = String(state.aiStatus || "Restored the previous question from this browser session.");
       if (state.mainStatus) setStatus(String(state.mainStatus));
@@ -1020,7 +1027,11 @@ selectChoiceButton.addEventListener("click", async () => {
   }
 });
 
-fieldSelect.addEventListener("change", updateFillPreview);
+fieldSelect.addEventListener("change", () => {
+  updateFillPreview();
+  void saveWorkspaceState();
+});
+manualAiResponse.addEventListener("input", () => void saveWorkspaceState());
 
 fillAllButton.addEventListener("click", async () => {
   if (!currentScan || !currentSolution?.ok) return;
