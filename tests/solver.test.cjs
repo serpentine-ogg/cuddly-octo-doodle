@@ -20,10 +20,20 @@ function solve(activePrompt, activePartNumber) {
 }
 
 assert.equal(solve("Find (f+g)(x).", 1).answer, "8x^2 + x - 5");
+assert.equal(solve("Find (f+g)(x).", 1).domain, "(-∞, ∞)");
 assert.equal(solve("Find (f-g)(x).", 2).answer, "-8x^2 + x - 5");
+assert.equal(solve("Find (f-g)(x).", 2).domain, "(-∞, ∞)");
 assert.equal(solve("Find (f·g)(x).", 3).answer, "8x^3 - 40x^2");
 assert.equal(solve("Find (f/g)(x).", 4).answer, "(x - 5)/(8x^2)");
-assert.equal(solve("What is the domain of f/g?", 4).answer, "x ≠ 0");
+assert.equal(solve("What is the domain of f/g?", 4).answer, "(-∞, 0) ∪ (0, ∞)");
+assert.equal(solve("What is the domain of f/g?", 4).fieldAnswers.domain, "(-∞, 0) ∪ (0, ∞)");
+
+const reportScenario = solver.solveText(stem, [], {
+  activePartNumber: 2,
+  activeSubpartText: ""
+});
+assert.equal(reportScenario.fieldAnswers.b, "-8x^2 + x - 5");
+assert.equal(reportScenario.fieldAnswers.domain, "(-∞, ∞)");
 assert.equal(solve("Find (f+g)(4).", 5).answer, "127");
 assert.equal(solve("Find (f-g)(3).", 6).answer, "-74");
 assert.equal(solve("Find (f·g)(2).", 7).answer, "-96");

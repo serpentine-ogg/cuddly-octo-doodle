@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing GitHub Release tag to sign (for example v0.1.24)"
+        description: "Existing GitHub Release tag to sign (for example v0.1.25)"
         required: true
-        default: "v0.1.24"
+        default: "v0.1.25"
         type: string
 
 permissions:
