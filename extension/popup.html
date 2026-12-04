@@ -16,6 +16,9 @@
       </div>
     </header>
 
+    <button id="openWorkspaceButton" class="secondary workspace-launch">Open persistent workspace</button>
+    <p class="small-note workspace-hint">Use the sidebar workspace for longer ChatGPT requests. It stays open when you click elsewhere.</p>
+
     <div class="top-actions">
       <button id="scanButton" class="primary">Read current question</button>
       <button id="copyAllButton" class="secondary" disabled>Copy All</button>
@@ -41,6 +44,7 @@
       <label for="manualAiResponse">Manual response fallback (paste ChatGPT JSON here)</label>
       <textarea id="manualAiResponse" rows="5" placeholder='{"status":"solved","answers":[...]} with the response from ChatGPT'></textarea>
       <button id="parseManualAiResponseButton" class="secondary">Parse pasted ChatGPT response</button>
+      <button id="clearWorkspaceButton" class="secondary">Clear saved session</button>
     </section>
 
     <section id="aiAnswerSection" class="panel hidden">

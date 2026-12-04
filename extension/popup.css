@@ -12,6 +12,8 @@ button { border: 0; cursor: pointer; padding: 10px 12px; font-weight: 700; }
 button:disabled { opacity: .55; cursor: default; }
 .primary { background: #2558a8; color: #fff; }
 .top-actions { display: grid; grid-template-columns: minmax(0, 1fr) 94px; gap: 8px; }
+.workspace-launch { margin: 0 0 4px; width: 100%; background: #e5edfb; color: #174481; }
+.workspace-hint { margin: 0 0 8px; }
 .top-actions .secondary { margin-top: 0; background: #e5edfb; color: #174481; }
 .secondary { margin-top: 9px; background: #e5edfb; color: #174481; }
 .status { min-height: 18px; margin: 9px 1px 12px; color: #5b6880; font-size: 11px; line-height: 1.4; }
