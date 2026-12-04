@@ -29,6 +29,8 @@ const aiAnswerSection = document.getElementById("aiAnswerSection");
 const aiSummary = document.getElementById("aiSummary");
 const aiAnswers = document.getElementById("aiAnswers");
 const fillAiAnswersButton = document.getElementById("fillAiAnswersButton");
+const openWorkspaceButton = document.getElementById("openWorkspaceButton");
+const clearWorkspaceButton = document.getElementById("clearWorkspaceButton");
 const includeQuestionContext = document.getElementById("includeQuestionContext");
 const reportStatus = document.getElementById("reportStatus");
 
@@ -37,11 +39,15 @@ const PEARSON_ORIGINS = [
   "https://tdx.acs.pearson.com/*"
 ];
 const CHATGPT_ORIGINS = ["https://chatgpt.com/*"];
+const WORKSPACE_STATE_KEY = "pmaWorkspaceState";
+const AI_JOB_STORAGE_KEY = "pmaAiJob";
 
 let currentScan = null;
 let currentSolution = null;
 let currentAiResponse = null;
 let currentAiPrompt = "";
+let currentAiJobId = "";
+let handledAiJobId = "";
 let latestDiagnostics = null;
 const sessionEvents = [];
 
@@ -216,6 +222,101 @@ function setStatus(message, isError = false) {
   statusNode.classList.toggle("error", isError);
 }
 
+async function saveWorkspaceState() {
+  try {
+    await browser.storage.session.set({
+      [WORKSPACE_STATE_KEY]: {
+        version: 1,
+        updatedAt: Date.now(),
+        currentScan,
+        currentSolution,
+        currentAiResponse,
+        currentAiPrompt,
+        currentAiJobId,
+        latestDiagnostics,
+        mainStatus: statusNode.textContent,
+        aiStatus: aiStatus.textContent
+      }
+    });
+  } catch (error) {
+    console.warn("Pearson Math Assistant could not save workspace state:", error);
+  }
+}
+
+function populateFieldOptions(scan) {
+  fieldSelect.replaceChildren();
+  for (const field of (scan?.fields || [])) {
+    const option = document.createElement("option");
+    option.value = String(field.index);
+    const mappedKey = effectiveAnswerKey(field);
+    const partLabel = mappedKey ? ` · Part ${field.activePartNumber || "?"} (${mappedKey})` : "";
+    option.textContent = `${field.label}${partLabel} (${field.type || field.tag})`;
+    fieldSelect.appendChild(option);
+  }
+  if (scan?.fields?.length && currentSolution?.ok) {
+    fillSection.classList.toggle("hidden", Number.isInteger(currentSolution.choiceIndex));
+    updateFillPreview();
+  } else {
+    fillSection.classList.add("hidden");
+  }
+}
+
+function applyAiJobState(job) {
+  if (!job || !currentScan) return;
+  if (Number(job.pearsonTabId) !== Number(currentScan.tabId) ||
+      Number(job.frameId) !== Number(currentScan.frameId)) return;
+
+  currentAiJobId = String(job.jobId || currentAiJobId);
+  if (job.detail) aiStatus.textContent = String(job.detail);
+  if (job.status === "running") {
+    setStatus(job.detail || "ChatGPT is working. You can close and reopen the sidebar without losing this job.");
+  } else if (job.status === "failed") {
+    aiStatus.textContent = job.detail || "ChatGPT communication failed. Use the manual prompt/response fallback.";
+    setStatus(aiStatus.textContent, true);
+  } else if (job.status === "complete" && job.responseText) {
+    aiStatus.textContent = "ChatGPT response received. Validating its answer-to-field mapping…";
+    if (currentAiJobId && handledAiJobId !== currentAiJobId) {
+      handledAiJobId = currentAiJobId;
+      parseAndShowAiResponse(job.responseText, currentAiJobId);
+    }
+  }
+  void saveWorkspaceState();
+}
+
+async function restoreWorkspaceState() {
+  try {
+    const saved = await browser.storage.session.get([WORKSPACE_STATE_KEY, AI_JOB_STORAGE_KEY]);
+    const state = saved[WORKSPACE_STATE_KEY];
+    if (state?.currentScan) {
+      currentScan = state.currentScan;
+      currentSolution = state.currentSolution || null;
+      currentAiResponse = state.currentAiResponse || null;
+      currentAiPrompt = String(state.currentAiPrompt || "");
+      currentAiJobId = String(state.currentAiJobId || "");
+      latestDiagnostics = state.latestDiagnostics || currentScan.diagnostics || null;
+
+      questionTextNode.textContent = currentScan.questionText || "No readable question text was found.";
+      questionSection.classList.remove("hidden");
+      aiSection.classList.remove("hidden");
+      askChatGPTButton.disabled = !(currentScan.questionText || currentScan.questionHtml);
+      if (latestDiagnostics) renderDiagnostics(latestDiagnostics);
+      if (currentSolution) renderSolution(currentSolution);
+      populateFieldOptions(currentScan);
+      if (currentAiResponse) renderAiResponse(currentAiResponse);
+      aiStatus.textContent = String(state.aiStatus || "Restored the previous question from this browser session.");
+      if (state.mainStatus) setStatus(String(state.mainStatus));
+      recordEvent("workspace", "restored", {
+        detectedFieldCount: Array.isArray(currentScan.fields) ? currentScan.fields.length : 0
+      });
+    }
+
+    const job = saved[AI_JOB_STORAGE_KEY];
+    if (job) applyAiJobState(job);
+  } catch (error) {
+    console.warn("Pearson Math Assistant could not restore workspace state:", error);
+  }
+}
+
 function resetPanels() {
   questionSection.classList.add("hidden");
   solutionSection.classList.add("hidden");
@@ -231,6 +332,8 @@ function resetPanels() {
   currentSolution = null;
   currentAiResponse = null;
   currentAiPrompt = "";
+  currentAiJobId = "";
+  handledAiJobId = "";
   aiSection.classList.add("hidden");
   aiAnswerSection.classList.add("hidden");
   aiStatus.textContent = "Scan a question to prepare its prompt.";
@@ -503,8 +606,12 @@ function renderAiResponse(parsed) {
   fillAiAnswersButton.disabled = !parsed.ok;
 }
 
-function parseAndShowAiResponse(rawText) {
+function parseAndShowAiResponse(rawText, jobId = "") {
   try {
+    if (jobId) {
+      currentAiJobId = String(jobId);
+      handledAiJobId = String(jobId);
+    }
     const parsed = PearsonAIResponseParser.parseResponse(
       rawText,
       currentScan?.fields || [],
@@ -519,6 +626,7 @@ function parseAndShowAiResponse(rawText) {
     }
     aiStatus.textContent = `Validated ${parsed.answers.length} field answer(s) and ${parsed.choices.length} choice selection(s).`;
     setStatus("ChatGPT's response was validated. Review each proposed answer before filling.");
+    void saveWorkspaceState();
     recordEvent("ai_response_parse", "succeeded", {
       answerCount: parsed.answers.length,
       choiceCount: parsed.choices.length
@@ -532,11 +640,17 @@ function parseAndShowAiResponse(rawText) {
     fillAiAnswersButton.disabled = true;
     aiStatus.textContent = "The response could not be validated.";
     setStatus(String(error?.message || error), true);
+    void saveWorkspaceState();
     recordEvent("ai_response_parse", "failed");
     return false;
   }
 }
 
+
+browser.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "session" || !changes[AI_JOB_STORAGE_KEY]?.newValue) return;
+  applyAiJobState(changes[AI_JOB_STORAGE_KEY].newValue);
+});
 
 function buildCurrentAiPrompt() {
   if (!currentScan) throw new Error("Read the current Pearson question first.");
