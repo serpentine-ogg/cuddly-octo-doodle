@@ -19,6 +19,16 @@ const diagnosticsSection = document.getElementById("diagnosticsSection");
 const diagnosticsText = document.getElementById("diagnosticsText");
 const exportReportButton = document.getElementById("exportReportButton");
 const copyReportForChatGPTButton = document.getElementById("copyReportForChatGPTButton");
+const askChatGPTButton = document.getElementById("askChatGPTButton");
+const copyAiPromptButton = document.getElementById("copyAiPromptButton");
+const parseManualAiResponseButton = document.getElementById("parseManualAiResponseButton");
+const manualAiResponse = document.getElementById("manualAiResponse");
+const aiSection = document.getElementById("aiSection");
+const aiStatus = document.getElementById("aiStatus");
+const aiAnswerSection = document.getElementById("aiAnswerSection");
+const aiSummary = document.getElementById("aiSummary");
+const aiAnswers = document.getElementById("aiAnswers");
+const fillAiAnswersButton = document.getElementById("fillAiAnswersButton");
 const includeQuestionContext = document.getElementById("includeQuestionContext");
 const reportStatus = document.getElementById("reportStatus");
 
@@ -26,9 +36,12 @@ const PEARSON_ORIGINS = [
   "https://mylab.pearson.com/*",
   "https://tdx.acs.pearson.com/*"
 ];
+const CHATGPT_ORIGINS = ["https://chatgpt.com/*"];
 
 let currentScan = null;
 let currentSolution = null;
+let currentAiResponse = null;
+let currentAiPrompt = "";
 let latestDiagnostics = null;
 const sessionEvents = [];
 
@@ -216,6 +229,15 @@ function resetPanels() {
   includeQuestionContext.checked = false;
   currentScan = null;
   currentSolution = null;
+  currentAiResponse = null;
+  currentAiPrompt = "";
+  aiSection.classList.add("hidden");
+  aiAnswerSection.classList.add("hidden");
+  aiStatus.textContent = "Scan a question to prepare its prompt.";
+  manualAiResponse.value = "";
+  aiAnswers.replaceChildren();
+  askChatGPTButton.disabled = true;
+  fillAiAnswersButton.disabled = true;
   fieldSelect.replaceChildren();
   fillPreview.textContent = "";
   fillButton.disabled = true;
@@ -441,6 +463,215 @@ function renderSolution(solution) {
   }
 }
 
+function renderAiResponse(parsed) {
+  currentAiResponse = parsed;
+  aiAnswerSection.classList.remove("hidden");
+  aiSummary.textContent = parsed.summary || parsed.message || "ChatGPT returned answer suggestions.";
+  aiAnswers.replaceChildren();
+
+  for (const answer of parsed.answers || []) {
+    const field = currentScan?.fields?.find((item) => item.index === answer.fieldIndex);
+    const card = document.createElement("div");
+    card.className = "ai-answer";
+    const label = document.createElement("span");
+    label.textContent = `${field?.label || answer.fieldId}${answer.part ? ` · Part ${answer.part}` : ""}`;
+    const value = document.createElement("strong");
+    value.textContent = answer.answer;
+    const meta = document.createElement("small");
+    meta.textContent = `${answer.fieldId} · ${answer.format || field?.type || "answer"}`;
+    card.append(label, value, meta);
+    aiAnswers.appendChild(card);
+  }
+
+  for (const choice of parsed.choices || []) {
+    const card = document.createElement("div");
+    card.className = "ai-answer";
+    const label = document.createElement("span");
+    label.textContent = `Multiple-choice group ${choice.groupIndex + 1}`;
+    const value = document.createElement("strong");
+    value.textContent = `${choice.label || `Choice ${choice.choiceIndex + 1}`}. ${choice.text}`;
+    card.append(label, value);
+    aiAnswers.appendChild(card);
+  }
+
+  if (!parsed.answers?.length && !parsed.choices?.length) {
+    const empty = document.createElement("p");
+    empty.className = "small-note";
+    empty.textContent = parsed.message || "No field-matched answers were returned.";
+    aiAnswers.appendChild(empty);
+  }
+  fillAiAnswersButton.disabled = !parsed.ok;
+}
+
+function parseAndShowAiResponse(rawText) {
+  try {
+    const parsed = PearsonAIResponseParser.parseResponse(
+      rawText,
+      currentScan?.fields || [],
+      currentScan?.multipleChoiceGroups || []
+    );
+    renderAiResponse(parsed);
+    if (!parsed.ok) {
+      aiStatus.textContent = parsed.message || "ChatGPT could not provide fillable answers.";
+      setStatus(parsed.message || "ChatGPT needs more context.", true);
+      recordEvent("ai_response_parse", parsed.status);
+      return false;
+    }
+    aiStatus.textContent = `Validated ${parsed.answers.length} field answer(s) and ${parsed.choices.length} choice selection(s).`;
+    setStatus("ChatGPT's response was validated. Review each proposed answer before filling.");
+    recordEvent("ai_response_parse", "succeeded", {
+      answerCount: parsed.answers.length,
+      choiceCount: parsed.choices.length
+    });
+    return true;
+  } catch (error) {
+    currentAiResponse = null;
+    aiAnswerSection.classList.remove("hidden");
+    aiSummary.textContent = String(error?.message || error);
+    aiAnswers.replaceChildren();
+    fillAiAnswersButton.disabled = true;
+    aiStatus.textContent = "The response could not be validated.";
+    setStatus(String(error?.message || error), true);
+    recordEvent("ai_response_parse", "failed");
+    return false;
+  }
+}
+
+
+function buildCurrentAiPrompt() {
+  if (!currentScan) throw new Error("Read the current Pearson question first.");
+  currentAiPrompt = PearsonPromptBuilder.buildPrompt(currentScan);
+  return currentAiPrompt;
+}
+
+copyAiPromptButton.addEventListener("click", async () => {
+  copyAiPromptButton.disabled = true;
+  try {
+    const prompt = buildCurrentAiPrompt();
+    await copyTextToClipboard(prompt);
+    aiStatus.textContent = "Prompt copied. Paste it into ChatGPT, then paste the JSON response below.";
+    setStatus("Copied the question prompt. It has not been sent automatically.");
+  } catch (error) {
+    setStatus(String(error?.message || error), true);
+  } finally {
+    copyAiPromptButton.disabled = false;
+  }
+});
+
+parseManualAiResponseButton.addEventListener("click", () => {
+  if (!currentScan) {
+    setStatus("Read the Pearson question before parsing a ChatGPT response.", true);
+    return;
+  }
+  if (!manualAiResponse.value.trim()) {
+    setStatus("Paste ChatGPT's JSON response into the response box first.", true);
+    return;
+  }
+  parseAndShowAiResponse(manualAiResponse.value);
+});
+
+askChatGPTButton.addEventListener("click", async () => {
+  if (!currentScan) return;
+  askChatGPTButton.disabled = true;
+  aiAnswerSection.classList.add("hidden");
+  aiStatus.textContent = "Preparing the question and checking ChatGPT site access…";
+  setStatus("Preparing the question for ChatGPT…");
+  try {
+    const granted = await browser.permissions.request({ origins: CHATGPT_ORIGINS });
+    if (!granted) {
+      aiStatus.textContent = "ChatGPT permission was not granted. Use Copy prompt instead to continue manually.";
+      setStatus("ChatGPT site access was not granted. The manual prompt option is still available.", true);
+      recordEvent("ai_chatgpt_handoff", "permission_denied");
+      return;
+    }
+
+    const prompt = buildCurrentAiPrompt();
+    aiStatus.textContent = "Sending the sanitized question to the open ChatGPT tab and waiting for its response…";
+    setStatus("ChatGPT is working on the question. Keep Pearson open while the response is collected.");
+    recordEvent("ai_chatgpt_handoff", "started", { promptCharacters: prompt.length });
+    const result = await browser.runtime.sendMessage({
+      fromPopup: true,
+      type: "PMA_AI_SOLVE_ACTIVE_TAB",
+      pearsonTabId: currentScan.tabId,
+      frameId: currentScan.frameId,
+      prompt
+    });
+    if (!result?.ok) {
+      aiStatus.textContent = result?.error || "Automatic ChatGPT communication failed. Copy the prompt and use the manual response box.";
+      setStatus(result?.error || "ChatGPT did not return a usable response.", true);
+      recordEvent("ai_chatgpt_handoff", "failed");
+      return;
+    }
+
+    aiStatus.textContent = "ChatGPT responded. Validating its JSON and matching answer IDs…";
+    parseAndShowAiResponse(result.responseText || "");
+    recordEvent("ai_chatgpt_handoff", "response_received", {
+      responseCharacters: String(result.responseText || "").length
+    });
+  } catch (error) {
+    aiStatus.textContent = "Automatic communication failed. Use Copy prompt instead and paste the response below.";
+    setStatus(`Couldn't complete the ChatGPT request: ${String(error?.message || error).slice(0, 180)}`, true);
+    recordEvent("ai_chatgpt_handoff", "error");
+  } finally {
+    askChatGPTButton.disabled = false;
+  }
+});
+
+fillAiAnswersButton.addEventListener("click", async () => {
+  if (!currentScan || !currentAiResponse?.ok) return;
+  fillAiAnswersButton.disabled = true;
+  setStatus("Checking the scanned fields and entering the reviewed ChatGPT answers…");
+  const fills = currentAiResponse.answers.map((answer) => {
+    const field = currentScan.fields?.find((item) => item.index === answer.fieldIndex);
+    return field ? {
+      fieldIndex: answer.fieldIndex,
+      signature: field.signature,
+      answer: formatAnswerForField(answer.answer, field)
+    } : null;
+  }).filter(Boolean);
+
+  let filledCount = 0;
+  const failures = [];
+  try {
+    for (const choice of currentAiResponse.choices || []) {
+      const result = await browser.runtime.sendMessage({
+        fromPopup: true,
+        type: "PMA_SELECT_CHOICE_ACTIVE_TAB",
+        tabId: currentScan.tabId,
+        frameId: currentScan.frameId,
+        groupIndex: choice.groupIndex,
+        choiceIndex: choice.choiceIndex
+      });
+      if (result?.ok) filledCount += 1;
+      else failures.push(result?.error || "A multiple-choice selection failed.");
+    }
+
+    if (fills.length) {
+      const result = await browser.runtime.sendMessage({
+        fromPopup: true,
+        type: "PMA_FILL_FIELDS_ACTIVE_TAB",
+        tabId: currentScan.tabId,
+        frameId: currentScan.frameId,
+        fills
+      });
+      filledCount += safeNumber(result?.filledCount);
+      if (!result?.ok) failures.push(result?.error || `Filled ${result?.filledCount || 0} of ${fills.length} fields.`);
+    }
+
+    recordEvent("ai_fill_answers", failures.length ? "partially_succeeded" : "succeeded", {
+      requestedFieldCount: fills.length,
+      filledOrSelectedCount: filledCount
+    });
+    if (failures.length) setStatus(`Completed with ${filledCount} successful entry/selection(s). ${failures[0]} Review the fields manually.`, true);
+    else setStatus(`Entered/selected ${filledCount} reviewed answer(s). Check the visible MyLab fields; nothing was submitted.`);
+  } catch (error) {
+    recordEvent("ai_fill_answers", "error");
+    setStatus(`Couldn't fill the ChatGPT answers: ${String(error?.message || error).slice(0, 160)}`, true);
+  } finally {
+    fillAiAnswersButton.disabled = false;
+  }
+});
+
 copyReportForChatGPTButton.addEventListener("click", async () => {
   copyReportForChatGPTButton.disabled = true;
   try {
@@ -555,6 +786,14 @@ scanButton.addEventListener("click", async () => {
     currentScan = result;
     questionTextNode.textContent = result.questionText || "No readable question text was found.";
     questionSection.classList.remove("hidden");
+    aiSection.classList.remove("hidden");
+    aiAnswerSection.classList.add("hidden");
+    askChatGPTButton.disabled = !(result.questionText || result.questionHtml);
+    aiStatus.textContent = result.questionHtmlTruncated
+      ? "Question captured; the HTML excerpt was shortened to stay within prompt-size limits."
+      : result.mediaSummary
+        ? "Question and answer fields captured. Some visual media may need additional context."
+        : "Question HTML and answer-field metadata are ready to send to ChatGPT.";
 
     const activeField = result.fields?.length === 1 ? result.fields[0] : null;
     const solverInput = [
@@ -614,6 +853,7 @@ selectChoiceButton.addEventListener("click", async () => {
     const result = await browser.runtime.sendMessage({
       fromPopup: true,
       type: "PMA_SELECT_CHOICE_ACTIVE_TAB",
+      tabId: currentScan.tabId,
       frameId: currentScan.frameId,
       groupIndex: currentSolution.choiceGroupIndex || 0,
       choiceIndex: currentSolution.choiceIndex
@@ -637,7 +877,10 @@ fieldSelect.addEventListener("change", updateFillPreview);
 
 fillAllButton.addEventListener("click", async () => {
   if (!currentScan || !currentSolution?.ok) return;
-  const fills = getMatchingFillRequests().map(({ fieldIndex, answer }) => ({ fieldIndex, answer }));
+  const fills = getMatchingFillRequests().map(({ fieldIndex, answer }) => {
+    const field = currentScan.fields?.find((item) => item.index === fieldIndex);
+    return { fieldIndex, answer, signature: field?.signature };
+  });
   if (!fills.length) {
     setStatus("No visible answer fields could be matched to solution parts.", true);
     return;
@@ -648,6 +891,7 @@ fillAllButton.addEventListener("click", async () => {
     const result = await browser.runtime.sendMessage({
       fromPopup: true,
       type: "PMA_FILL_FIELDS_ACTIVE_TAB",
+      tabId: currentScan.tabId,
       frameId: currentScan.frameId,
       fills
     });
@@ -683,8 +927,10 @@ fillButton.addEventListener("click", async () => {
     const result = await browser.runtime.sendMessage({
       fromPopup: true,
       type: "PMA_FILL_ACTIVE_TAB",
+      tabId: currentScan.tabId,
       frameId: currentScan.frameId,
       fieldIndex: Number(fieldSelect.value),
+      signature: field.signature,
       answer: fieldAnswer
     });
     if (result?.ok) {
