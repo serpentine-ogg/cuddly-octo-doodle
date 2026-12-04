@@ -49,7 +49,7 @@
     const availableChoiceGroupIds = usableChoiceGroups.map((group) => group.group_id);
     const choiceInstruction = usableChoiceGroups.length
       ? `Only return choices whose group_id exactly matches one of these supplied groups: ${availableChoiceGroupIds.join(", ")}. Each choice_index must exist in its corresponding group.`
-      : "No usable multiple-choice groups were detected. Return an empty choices array. Do not invent or copy any choice-group IDs.";
+      : "No usable multiple-choice groups were detected. You MUST return an empty choices array. Do not invent or copy any choice-group IDs.";
 
     return [
       "You are helping interpret and solve a Pearson MyLab Math exercise.",
