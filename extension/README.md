@@ -1,8 +1,8 @@
-# Pearson Math Assistant v0.2.0
+# Pearson Math Assistant v0.2.1
 
 Firefox extension for Pearson MyLab Math question capture, AI-assisted solving through the open ChatGPT tab, and user-reviewed answer entry.
 
-## New in v0.2.0
+## New in v0.2.1
 
 - Captures the readable prompt, sanitized relevant HTML fragments, visible answer-field metadata, and multiple-choice options.
 - Sends a generated prompt to an already-open ChatGPT tab after the user grants optional `chatgpt.com` access.
@@ -35,7 +35,7 @@ The latest scan, ChatGPT job status, and received answer are saved in Firefox `s
 4. Choose **Load Temporary Add-on** and select the extracted folder's `manifest.json`.
 5. Refresh MyLab Math and open a question.
 6. Open the extension toolbar popup and click **Open persistent workspace**.
-7. Open ChatGPT in another tab in the same Firefox window and sign in. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script.
+7. Open ChatGPT in another tab in the same Firefox window and sign in. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script. Refresh the ChatGPT tab once after installing the extension so it loads the current bridge script.
 8. Click **Read current question** in the sidebar, review the detected prompt, then click **Ask ChatGPT and read response**.
 9. Review the suggested answers and click **Fill reviewed answers in Pearson**.
 10. Confirm that the answers rendered correctly in MyLab before checking the part.

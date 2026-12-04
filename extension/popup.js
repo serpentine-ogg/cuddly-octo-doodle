@@ -49,6 +49,8 @@ let currentAiPrompt = "";
 let currentAiJobId = "";
 let handledAiJobId = "";
 let latestDiagnostics = null;
+let latestAiJobStatus = null;
+let latestAiJobStage = null;
 const sessionEvents = [];
 
 function recordEvent(action, outcome, details = {}) {
@@ -143,7 +145,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.2.0" },
+    extension: { name: "Pearson Math Assistant", version: "0.2.1" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -172,6 +174,12 @@ function buildDebugReport() {
       multipleChoiceGroupCount: Array.isArray(currentScan?.multipleChoiceGroups) ? currentScan.multipleChoiceGroups.length : 0
     },
     diagnostics: sanitizeDiagnostics(latestDiagnostics),
+    aiHandoff: {
+      bridgeProtocolVersion: 3,
+      jobStatus: latestAiJobStatus,
+      jobStage: latestAiJobStage,
+      waitingMessageVisible: /waiting/i.test(String(aiStatus.textContent || ""))
+    },
     recentActions: sessionEvents.slice(-40)
   };
 
@@ -264,7 +272,10 @@ function populateFieldOptions(scan) {
 }
 
 function applyAiJobState(job) {
-  if (!job || !currentScan) return;
+  if (!job) return;
+  latestAiJobStatus = String(job.status || "");
+  latestAiJobStage = String(job.stage || "");
+  if (!currentScan) return;
   if (Number(job.pearsonTabId) !== Number(currentScan.tabId) ||
       Number(job.frameId) !== Number(currentScan.frameId)) return;
 

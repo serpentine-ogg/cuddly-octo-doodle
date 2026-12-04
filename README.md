@@ -1,10 +1,10 @@
-# Pearson Math Assistant 0.2.0
+# Pearson Math Assistant 0.2.1
 
 Firefox extension for Pearson MyLab Math with an AI-assisted question workflow.
 
-## v0.2.0 workflow
+## v0.2.1 workflow
 
-1. Open the MyLab question in Firefox and open a ChatGPT conversation in another tab in the same Firefox window. After installing or reloading the extension, refresh the ChatGPT tab once so it loads the current bridge script.
+1. Open the MyLab question in Firefox and open a ChatGPT conversation in another tab in the same Firefox window. After installing or reloading the extension, refresh the ChatGPT tab once so it loads the current bridge script. After installing or reloading the extension, refresh the ChatGPT tab once so it loads the current bridge script.
 2. Click **Read current question** in the extension.
 3. Review the detected question, then click **Ask ChatGPT and read response**.
 4. In the toolbar popup, click **Open persistent workspace**. Use the Firefox sidebar for the rest of the workflow; unlike the popup, it stays open when you click in other tabs.
@@ -58,7 +58,7 @@ Required repository secrets:
 - `AMO_API_KEY`
 - `AMO_API_SECRET`
 
-Do not put these secrets into source code, issues, diagnostic reports, or this conversation. To publish a permanent update, merge the reviewed source changes and publish a GitHub Release whose tag matches the manifest version (for example, `v0.2.0`). The signing workflow uploads the signed XPI and updates `updates.json`.
+Do not put these secrets into source code, issues, diagnostic reports, or this conversation. To publish a permanent update, merge the reviewed source changes and publish a GitHub Release whose tag matches the manifest version (for example, `v0.2.1`). The signing workflow uploads the signed XPI and updates `updates.json`.
 
 ## Limitations
 

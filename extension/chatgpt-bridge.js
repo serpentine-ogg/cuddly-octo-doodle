@@ -1,7 +1,11 @@
 /* Best-effort bridge to the open ChatGPT website tab. Selectors are defensive and progress is reported to the extension. */
 (() => {
-  if (globalThis.__PMA_CHATGPT_BRIDGE_READY__) return;
-  globalThis.__PMA_CHATGPT_BRIDGE_READY__ = true;
+  const BRIDGE_BUILD = "3";
+  if (globalThis.__PMA_CHATGPT_BRIDGE_BUILD__ === BRIDGE_BUILD) return;
+  if (globalThis.__PMA_CHATGPT_BRIDGE_LISTENER__) {
+    try { browser.runtime.onMessage.removeListener(globalThis.__PMA_CHATGPT_BRIDGE_LISTENER__); } catch { /* Previous extension context may already be gone. */ }
+  }
+  globalThis.__PMA_CHATGPT_BRIDGE_BUILD__ = BRIDGE_BUILD;
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const visible = (element) => {
@@ -113,10 +117,36 @@
     const content = message.querySelector(
       ".markdown, [class*='markdown'], [data-message-content], .prose"
     ) || message;
-    return String(content.innerText || content.textContent || "")
-      .replace(/\u00a0/g, " ")
-      .replace(/[\t\r ]+/g, " ")
-      .trim();
+    return normalizeText(String(content.innerText || content.textContent || "").replace(/\u00a0/g, " "));
+  }
+
+  function extractConversationTextAfterPrompt(prompt) {
+    const normalizedPrompt = normalizeText(prompt);
+    if (normalizedPrompt.length < 60) return "";
+    const needles = [
+      normalizedPrompt.slice(0, 220),
+      normalizedPrompt.slice(0, 160),
+      normalizedPrompt.slice(0, 110),
+      normalizedPrompt.slice(0, 70)
+    ].filter((value, index, values) => value.length >= 60 && values.indexOf(value) === index);
+
+    for (const main of [...document.querySelectorAll("main")].filter(visible)) {
+      const conversationText = normalizeText(main.innerText || main.textContent || "");
+      let matchIndex = -1;
+      let matchedNeedle = "";
+      for (const needle of needles) {
+        const index = conversationText.lastIndexOf(needle);
+        if (index >= 0 && index + needle.length > matchIndex + matchedNeedle.length) {
+          matchIndex = index;
+          matchedNeedle = needle;
+        }
+      }
+      if (matchIndex >= 0) {
+        const reply = conversationText.slice(matchIndex + matchedNeedle.length).trim();
+        if (reply.length >= 12) return reply;
+      }
+    }
+    return "";
   }
 
   function findStopControl() {
@@ -125,8 +155,9 @@
       'button[data-testid*="stop" i]',
       'button[aria-label*="Stop generating" i]',
       'button[aria-label*="Stop response" i]',
-      'button[aria-label^="Stop" i]',
-      'button[title*="Stop" i]'
+      'button[aria-label*="Stop" i]',
+      'button[title*="Stop" i]',
+      '[data-testid*="stop" i]'
     ];
     return selectors.some((selector) =>
       [...document.querySelectorAll(selector)].some(visible)
@@ -198,11 +229,13 @@
     while (Date.now() < deadline) {
       const messages = findAssistantMessages(prompt);
       const texts = messages.map(extractMessageText).filter(Boolean);
-      const latest = texts[texts.length - 1] || "";
+      const roleLatest = texts[texts.length - 1] || "";
+      const mainReply = extractConversationTextAfterPrompt(prompt);
+      const latest = mainReply || roleLatest;
       const baselineLatest = beforeTexts[beforeTexts.length - 1] || "";
-      const changed = Boolean(latest) && (
-        texts.length > beforeTexts.length || latest !== baselineLatest
-      );
+      const changed = Boolean(mainReply) || Boolean(roleLatest && (
+        texts.length > beforeTexts.length || roleLatest !== baselineLatest
+      ));
       const generating = findStopControl();
 
       if (changed) {
@@ -227,7 +260,7 @@
           );
         }
 
-        if (!generating && latest && Date.now() - stableSince >= 2600) {
+        if (!generating && latest && Date.now() - stableSince >= 4500) {
           return latest.slice(0, 30000);
         }
       } else {
@@ -243,7 +276,7 @@
             "The prompt was sent, but no new assistant message is visible yet. Checking ChatGPT's conversation view."
           );
         }
-        if (!generating && Date.now() - start > 65000 && !responseStarted) {
+        if (!generating && Date.now() - start > 150000 && !responseStarted) {
           return {
             error: "The prompt was sent, but the extension could not detect a new assistant message in ChatGPT. The website layout may have changed. Use Copy prompt instead and paste the response back manually."
           };
@@ -338,7 +371,7 @@
     }
   }
 
-  browser.runtime.onMessage.addListener((message) => {
+  const chatGPTBridgeListener = (message) => {
     if (message?.type !== "PMA_CHATGPT_SEND_PROMPT") return undefined;
     const jobId = String(message.jobId || "");
     if (!jobId) return { ok: false, error: "The request is missing its job ID." };
@@ -350,5 +383,7 @@
     // Return immediately. A long-lived sendMessage response can be closed by
     // Firefox while ChatGPT is still generating; completion arrives separately.
     return { ok: true, accepted: true, jobId };
-  });
+  };
+  browser.runtime.onMessage.addListener(chatGPTBridgeListener);
+  globalThis.__PMA_CHATGPT_BRIDGE_LISTENER__ = chatGPTBridgeListener;
 })();
