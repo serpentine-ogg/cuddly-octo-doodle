@@ -124,7 +124,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.1.23" },
+    extension: { name: "Pearson Math Assistant", version: "0.1.24" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,
@@ -174,7 +174,8 @@ function buildDebugReport() {
         type: String(field.type || ""),
         kind: String(field.kind || ""),
         answerKey: String(field.answerKey || ""),
-        activePartNumber: Number.isFinite(Number(field.activePartNumber)) ? Number(field.activePartNumber) : null,
+        activePartNumber: Number.isInteger(field.activePartNumber) ? field.activePartNumber : null,
+        activeSubpartText: String(field.activeSubpartText || ""),
         partSource: String(field.partSource || "")
       })),
       solution: currentSolution ? {
@@ -555,7 +556,19 @@ scanButton.addEventListener("click", async () => {
     questionTextNode.textContent = result.questionText || "No readable question text was found.";
     questionSection.classList.remove("hidden");
 
-    const solution = PearsonMathSolver.solveText(result.questionText || "", result.multipleChoiceGroups || []);
+    const activeField = result.fields?.length === 1 ? result.fields[0] : null;
+    const solverInput = [
+      result.questionText || "",
+      ...(result.fields || []).map((field) => String(field.activeSubpartText || "")).filter(Boolean)
+    ].filter(Boolean).join("\n");
+    const solution = PearsonMathSolver.solveText(
+      solverInput,
+      result.multipleChoiceGroups || [],
+      {
+        activePartNumber: Number.isInteger(activeField?.activePartNumber) ? activeField.activePartNumber : null,
+        activeSubpartText: String(activeField?.activeSubpartText || "")
+      }
+    );
     renderSolution(solution);
 
     if (result.fields?.length) {
