@@ -998,8 +998,8 @@
         const verified = select.selectedIndex === Number(choice.optionIndex) &&
           String(select.options[select.selectedIndex]?.value ?? "") === String(option.value ?? "");
         return verified
-          ? { ok: true, message: \`Selected "\${choice.text}" in \${group.label}. The assignment was not submitted.\` }
-          : { ok: false, error: \`MyLab did not confirm "\${choice.text}" in \${group.label}.\` };
+          ? { ok: true, message: `Selected "${choice.text}" in ${group.label}. The assignment was not submitted.` }
+          : { ok: false, error: `MyLab did not confirm "${choice.text}" in ${group.label}.` };
       }
 
       if (group.kind === "custom-dropdown") {
@@ -1025,7 +1025,7 @@
           );
         }
         if (!option) {
-          return { ok: false, error: \`Opened \${group.label}, but could not locate the option "\${choice.text}".\` };
+          return { ok: false, error: `Opened ${group.label}, but could not locate the option "${choice.text}".` };
         }
         option.scrollIntoView?.({ block: "nearest" });
         option.click();
@@ -1044,8 +1044,8 @@
         const valueChangedToChoice = currentValue.toLowerCase().includes(choice.text.toLowerCase()) &&
           (currentValue !== beforeValue || beforeValue.toLowerCase().includes(choice.text.toLowerCase()));
         return selected || valueChangedToChoice
-          ? { ok: true, message: \`Selected "\${choice.text}" in \${group.label}. The assignment was not submitted.\` }
-          : { ok: false, error: \`Clicked "\${choice.text}", but MyLab did not confirm the dropdown selection. Check the question and choose it manually if needed.\` };
+          ? { ok: true, message: `Selected "${choice.text}" in ${group.label}. The assignment was not submitted.` }
+          : { ok: false, error: `Clicked "${choice.text}", but MyLab did not confirm the dropdown selection. Check the question and choose it manually if needed.` };
       }
 
       // Existing Pearson radio-button multiple-choice adapter.
@@ -1062,10 +1062,10 @@
         verified = Boolean(radio.checked || radio.getAttribute("aria-checked") === "true");
       }
       return verified
-        ? { ok: true, message: \`Selected choice \${choice.label}. The assignment was not submitted.\` }
-        : { ok: false, error: \`MyLab did not confirm that choice \${choice.label} was selected.\` };
+        ? { ok: true, message: `Selected choice ${choice.label}. The assignment was not submitted.` }
+        : { ok: false, error: `MyLab did not confirm that choice ${choice.label} was selected.` };
     } catch (error) {
-      return { ok: false, error: \`Could not select the option: \${String(error?.message || error).slice(0, 160)}\` };
+      return { ok: false, error: `Could not select the option: ${String(error?.message || error).slice(0, 160)}` };
     }
   }
 
