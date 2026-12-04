@@ -934,7 +934,7 @@
       const raw = match[1].trim();
       // Avoid misreading a flattened accessibility fallback such as "8x2"
       // as 16x. Prefer the spoken "8 x squared" representation when available.
-      if (!/x\\s*\\d+\\b/i.test(raw)) {
+      if (!/x\s*\d+\b/i.test(raw)) {
         const expression = spokenMathPartToExpression(raw);
         try {
           const coefficients = trimPoly(parseExpression(expression));
@@ -947,28 +947,28 @@
 
   function normalizeFunctionOperationText(source) {
     return String(source || "")
-      .replace(/[\\u200b-\\u200f\\ufeff]/g, "")
-      .replace(/\\bstartfraction\\b|\\bendfraction\\b/gi, " ")
-      .replace(/\\bleft\\s+parenthesis\\b/gi, "(")
-      .replace(/\\bright\\s+parenthesis\\b/gi, ")")
-      .replace(/\\bplus\\b/gi, "+")
-      .replace(/\\bminus\\b/gi, "-")
-      .replace(/\\b(?:times|multiplied\\s+by|dot)\\b/gi, "*")
-      .replace(/\\b(?:divided\\s+by|over)\\b/gi, "/")
+      .replace(/[\u200b-\u200f\ufeff]/g, "")
+      .replace(/\bstartfraction\b|\bendfraction\b/gi, " ")
+      .replace(/\bleft\s+parenthesis\b/gi, "(")
+      .replace(/\bright\s+parenthesis\b/gi, ")")
+      .replace(/\bplus\b/gi, "+")
+      .replace(/\bminus\b/gi, "-")
+      .replace(/\b(?:times|multiplied\s+by|dot)\b/gi, "*")
+      .replace(/\b(?:divided\s+by|over)\b/gi, "/")
       .replace(/[×·⋅•]/g, "*")
       .replace(/[−–—]/g, "-")
-      .replace(/\\s+/g, " ")
+      .replace(/\s+/g, " ")
       .trim();
   }
 
   function findRequestedFunctionOperation(source) {
     const normalized = normalizeFunctionOperationText(source);
-    let match = normalized.match(/\\(\\s*([fg])\\s*([+\\-*/])\\s*([fg])\\s*\\)\\s*\\(\\s*([^)]*?)\\s*\\)/i);
+    let match = normalized.match(/\(\s*([fg])\s*([+\-*/])\s*([fg])\s*\)\s*\(\s*([^)]*?)\s*\)/i);
     if (!match) {
-      match = normalized.match(/\\b([fg])\\s*([+\\-*/])\\s*([fg])\\s*\\(\\s*([^)]*?)\\s*\\)/i);
+      match = normalized.match(/\b([fg])\s*([+\-*/])\s*([fg])\s*\(\s*([^)]*?)\s*\)/i);
     }
     if (!match) {
-      match = normalized.match(/\\b([fg])\\s*([+\\-*/])\\s*([fg])\\b/i);
+      match = normalized.match(/\b([fg])\s*([+\-*/])\s*([fg])\b/i);
     }
     if (!match) return null;
     return {
@@ -1016,8 +1016,8 @@
   }
 
   function solveFunctionOperations(text, scanContext = {}) {
-    const source = String(text || "").replace(/[\\u200b-\\u200f\\ufeff]/g, "");
-    if (!/for\\s+the\\s+given\\s+functions?\\s+f\\s+and\\s+g/i.test(source) ||
+    const source = String(text || "").replace(/[\u200b-\u200f\ufeff]/g, "");
+    if (!/for\s+the\s+given\s+functions?\s+f\s+and\s+g/i.test(source) ||
         !/complete\\s+parts?\\s*\\(?\\s*a\\s*\\)?\\s*[-–]\\s*\\(?\\s*h\\s*\\)?/i.test(source)) return null;
 
     const f = parseNamedFunctionDefinition(source, "f");
@@ -1061,7 +1061,7 @@
     const operationName = { "+": "sum", "-": "difference", "*": "product", "/": "quotient" }[requested.operator];
     if (!operationName) return null;
 
-    const domainRequested = /\\bwhat\\s+is\\s+the\\s+domain\\b|\\bfind\\s+the\\s+domain\\b|\\bdomain\\s+of\\s*\\(?\\s*[fg]\\s*[+\\-*/]\\s*[fg]/i.test(activeSubpartText || source);
+    const domainRequested = /\bwhat\s+is\s+the\s+domain\b|\bfind\s+the\s+domain\b|\bdomain\s+of\s*\(?\s*[fg]\s*[+\-*/]\s*[fg]/i.test(activeSubpartText || source);
     const argument = parseOperationArgument(requested.argument);
     let expression;
     let answer;
