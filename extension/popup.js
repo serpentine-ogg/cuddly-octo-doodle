@@ -124,7 +124,7 @@ function buildDebugReport() {
     reportFormat: "pearson-math-assistant-debug-report",
     reportSchemaVersion: 1,
     createdAt: new Date().toISOString(),
-    extension: { name: "Pearson Math Assistant", version: "0.1.24" },
+    extension: { name: "Pearson Math Assistant", version: "0.1.25" },
     privacy: {
       generatedLocally: true,
       uploadedAutomatically: false,

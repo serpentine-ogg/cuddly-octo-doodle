@@ -142,6 +142,21 @@
     return String(rounded);
   }
 
+  function formatIntervalDomain(excludedValues = []) {
+    const excluded = [...new Set((excludedValues || [])
+      .map((value) => Math.abs(value) < 1e-10 ? 0 : Number(value.toFixed(10))))]
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const endpoints = [-Infinity, ...excluded, Infinity];
+    const intervals = [];
+    for (let i = 0; i < endpoints.length - 1; i += 1) {
+      const left = endpoints[i] === -Infinity ? "-∞" : formatNumber(endpoints[i]);
+      const right = endpoints[i + 1] === Infinity ? "∞" : formatNumber(endpoints[i + 1]);
+      intervals.push(`(${left}, ${right})`);
+    }
+    return intervals.join(" ∪ ");
+  }
+
   function realPolynomialRoots(coefficients) {
     const poly = trimPoly(coefficients);
     const degree = poly.length - 1;
@@ -1067,7 +1082,7 @@
     const argument = parseOperationArgument(requested.argument);
     let expression;
     let answer;
-    let domain = "all real numbers";
+    let domain = "(-∞, ∞)";
     const steps = [
       `Given f(x) = ${f.expression} and g(x) = ${g.expression}.`,
       `Requested operation: (${requested.numeratorName} ${requested.operator} ${requested.denominatorName})(${argument.isVariable ? "x" : formatNumber(argument.value)}).`
@@ -1086,11 +1101,11 @@
         return { ok: false, type: "Function operations", error: String(error?.message || error) };
       }
     } else {
-      const denominatorRoots = realPolynomialRoots(second.coefficients);
       if (trimPoly(second.coefficients).length === 1 && Math.abs(second.coefficients[0]) < 1e-12) {
-        domain = "no real values (the denominator is always zero)";
-      } else if (denominatorRoots.length) {
-        domain = `x ≠ ${denominatorRoots.map(formatNumber).join(", x ≠ ")}`;
+        domain = "∅";
+      } else {
+        const denominatorRoots = realPolynomialRoots(second.coefficients);
+        domain = formatIntervalDomain(denominatorRoots);
       }
       expression = `(${formatPolynomialExpression(first.coefficients)})/(${formatPolynomialExpression(second.coefficients)})`;
     }
@@ -1099,7 +1114,7 @@
       answer = expression;
       steps.push(`Simplified expression: ${answer}.`);
       if (requested.operator === "/") steps.push(`Domain restriction: ${domain}.`);
-      else steps.push("Both input functions are polynomials, so the domain is all real numbers.");
+      else steps.push(`Both input functions are polynomials, so the domain is all real numbers: ${domain}.`);
     } else {
       const firstValue = evaluatePolynomial(first.coefficients, argument.value);
       const secondValue = evaluatePolynomial(second.coefficients, argument.value);

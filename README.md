@@ -23,7 +23,7 @@ Firefox release builds must be signed by Mozilla. This project uses the unlisted
 
 ## First signed release
 
-The current source version is `0.1.24`.
+The current source version is `0.1.25`.
 
 1. Open **Releases → Draft a new release**.
 2. Create tag `v0.1.22` targeting `main`.
@@ -38,7 +38,7 @@ The current source version is `0.1.24`.
 1. Update source files under `extension/`.
 2. Increase `version` in `extension/manifest.json`.
 3. Commit the update to `main`.
-4. Publish a GitHub Release with the matching tag, e.g. `v0.1.23`.
+4. Publish a GitHub Release with the matching tag, e.g. `v0.1.25`.
 5. The workflow validates and signs the extension, uploads the signed XPI, and updates `updates.json`.
 
 The Gecko add-on ID and the HTTPS update URL must remain unchanged after the first signed installation.
