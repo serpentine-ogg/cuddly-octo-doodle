@@ -1,8 +1,8 @@
-# Pearson Math Assistant v0.1.22
+# Pearson Math Assistant v0.1.23
 
 Firefox extension for MyLab Math question detection, local calculation, and user-triggered answer entry.
 
-## New in v0.1.22
+## New in v0.1.23
 
 - Adds a square-root function domain solver for Pearson `StartRoot … EndRoot` notation when the radicand is linear. It solves the nonnegative-radicand inequality, returns interval notation, and maps the result to fields identified as `domain`.
 
