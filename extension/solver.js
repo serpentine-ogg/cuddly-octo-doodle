@@ -1018,7 +1018,7 @@
   function solveFunctionOperations(text, scanContext = {}) {
     const source = String(text || "").replace(/[\u200b-\u200f\ufeff]/g, "");
     if (!/for\s+the\s+given\s+functions?\s+f\s+and\s+g/i.test(source) ||
-        !/complete\\s+parts?\\s*\\(?\\s*a\\s*\\)?\\s*[-–]\\s*\\(?\\s*h\\s*\\)?/i.test(source)) return null;
+        !/complete\s+parts?\s*\(?\s*a\s*\)?\s*[-–]\s*\(?\s*h\s*\)?/i.test(source)) return null;
 
     const f = parseNamedFunctionDefinition(source, "f");
     const g = parseNamedFunctionDefinition(source, "g");
