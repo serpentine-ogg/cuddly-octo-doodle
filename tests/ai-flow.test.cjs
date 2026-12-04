@@ -1,0 +1,82 @@
+const assert = require("node:assert/strict");
+
+const { buildPrompt } = require("../extension/prompt-builder.js");
+const { parseResponse, parseJsonObject } = require("../extension/response-parser.js");
+
+const scan = {
+  questionText: "Find (f-g)(x) and its domain.",
+  questionHtml: "<section><math><mi>f</mi></math><p>Find the difference.</p></section>",
+  mediaSummary: "No visible images or canvases.",
+  fields: [
+    {
+      index: 0,
+      fieldId: "field_0",
+      label: "Part b answer",
+      tag: "input",
+      type: "equation editor",
+      kind: "equation-editor",
+      answerKey: "b",
+      activePartNumber: 2,
+      context: "Part 2",
+      activeSubpartText: "(f-g)(x)",
+      partSource: "active MyLab part"
+    },
+    {
+      index: 1,
+      fieldId: "field_1",
+      label: "Domain",
+      tag: "input",
+      type: "equation editor",
+      kind: "equation-editor",
+      answerKey: "domain",
+      activePartNumber: 2,
+      context: "Find the domain",
+      activeSubpartText: "(f-g)(x)",
+      partSource: "active MyLab part"
+    }
+  ],
+  multipleChoiceGroups: [{
+    label: "Select one",
+    choices: [{ index: 0, label: "A", text: "Yes" }, { index: 1, label: "B", text: "No" }]
+  }]
+};
+
+const prompt = buildPrompt(scan);
+assert.match(prompt, /sanitized_relevant_html/);
+assert.match(prompt, /field_0/);
+assert.match(prompt, /choice_group_0/);
+assert.match(prompt, /Return ONLY one valid JSON object/);
+
+const response = parseResponse(```json
+{
+  "status": "solved",
+  "summary": "Subtracted the two functions.",
+  "answers": [
+    {"field_id": "field_0", "answer": "-8x^2 + x - 5", "part": "b", "format": "expression"},
+    {"field_id": "field_1", "answer": "(-∞, ∞)", "format": "interval"}
+  ],
+  "choices": [{"group_id": "choice_group_0", "choice_index": 1}],
+  "missing_context": null
+}
+```, scan.fields, scan.multipleChoiceGroups);
+
+assert.equal(response.ok, true);
+assert.equal(response.answers.length, 2);
+assert.equal(response.answers[0].fieldIndex, 0);
+assert.equal(response.answers[1].fieldIndex, 1);
+assert.equal(response.choices[0].choiceIndex, 1);
+assert.equal(parseJsonObject('Some text {"status":"solved"} after it').status, "solved");
+
+assert.throws(
+  () => parseResponse('{"status":"solved","answers":[{"field_id":"field_9","answer":"42"}]}', scan.fields, []),
+  /unknown answer-field ID/
+);
+assert.throws(
+  () => parseResponse('{"status":"solved","answers":[{"field_id":"field_0","answer":"1"},{"field_id":"field_0","answer":"2"}]}', scan.fields, []),
+  /more than one answer/
+);
+const missing = parseResponse('{"status":"needs_more_context","summary":"Need the graph."}', scan.fields, []);
+assert.equal(missing.ok, false);
+assert.equal(missing.status, "needs_more_context");
+
+process.stdout.write("AI prompt and response validation tests passed.\n");
