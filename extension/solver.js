@@ -910,7 +910,7 @@
   }
 
   function parseNamedFunctionDefinition(source, name) {
-    const escapedName = name.replace(/[.*+?^$={}|[\]\\]/g, "\\  function solveText(text, multipleChoiceGroups = []) {");
+    const escapedName = name;
     const nextDefinition = "(?=\\s+\\b[fg]\\s+left\\s+parenthesis\\s+x\\s+right\\s+parenthesis\\s+equals|\\s+\\b[fg]\\s*\\(\\s*x\\s*\\)\\s*(?:equals|=)|$)";
     const spokenPattern = new RegExp(
       "\\b" + escapedName + "\\s+left\\s+parenthesis\\s+x\\s+right\\s+parenthesis\\s+equals\\s+([\\s\\S]*?)" + nextDefinition,
