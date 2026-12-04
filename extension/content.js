@@ -436,15 +436,125 @@
     return found;
   }
 
+  function dropdownControlLabel(control) {
+    const direct = cleanText(
+      control.getAttribute("aria-label") ||
+      control.getAttribute("title") ||
+      control.getAttribute("data-label") ||
+      control.getAttribute("name") ||
+      ""
+    );
+    if (direct) return direct.slice(0, 120);
+    const labelledBy = String(control.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    for (const id of labelledBy) {
+      for (const root of getSearchRoots()) {
+        let label = null;
+        try {
+          if (root.getElementById) label = root.getElementById(id);
+          if (!label) label = [...root.querySelectorAll("[id]")].find((node) => node.id === id) || null;
+        } catch { /* Continue through other search roots. */ }
+        const text = label ? cleanText(label.innerText || label.textContent || "") : "";
+        if (text) return text.slice(0, 120);
+      }
+    }
+    const externalLabel = control.labels?.[0] ||
+      control.closest?.("label") ||
+      control.parentElement?.querySelector?.("label");
+    const labelText = cleanText(externalLabel?.innerText || externalLabel?.textContent || "");
+    if (labelText) return labelText.slice(0, 120);
+    const dijitLabel = control.closest?.(".dijitSelect, .dijitComboBox")?.querySelector?.(".dijitSelectLabel, .dijitButtonText");
+    return cleanText(dijitLabel?.innerText || dijitLabel?.textContent || "Dropdown answer").slice(0, 120);
+  }
+
+  function isPlaceholderDropdownOption(value, optionIndex) {
+    const normalized = cleanText(value).toLowerCase();
+    return optionIndex === 0 &&
+      /^(?:select|choose|pick)(?:\s+(?:one|an?\s+option))?(?:\s*\.{0,3})?$/.test(normalized);
+  }
+
+  function getDropdownOptionContainers(control, roots) {
+    const containers = [];
+    const seen = new Set();
+    const add = (node) => {
+      if (node && !seen.has(node)) {
+        seen.add(node);
+        containers.push(node);
+      }
+    };
+
+    const controlIds = [
+      ...String(control.getAttribute("aria-controls") || "").split(/\s+/),
+      ...String(control.getAttribute("aria-owns") || "").split(/\s+/),
+      ...String(control.getAttribute("data-controls") || "").split(/\s+/)
+    ].filter(Boolean);
+    for (const id of controlIds) {
+      for (const root of roots) {
+        try {
+          let node = root.getElementById?.(id) || null;
+          if (!node) node = [...root.querySelectorAll("[id]")].find((candidate) => candidate.id === id) || null;
+          add(node);
+        } catch { /* Continue through other roots. */ }
+      }
+    }
+
+    const owner = control.closest?.(".dijitSelect, .dijitComboBox, [role='combobox']");
+    add(owner);
+    add(control);
+    for (const node of [control, owner].filter(Boolean)) {
+      try {
+        for (const nested of node.querySelectorAll('[role="listbox"], [role="menu"], .dijitMenu, .dijitSelectMenu, .dijitPopup')) {
+          add(nested);
+        }
+      } catch { /* Ignore an individual custom widget root. */ }
+    }
+    if (control.id) {
+      const popupNodes = queryAcrossRoots('[role="listbox"], [role="menu"], .dijitMenu, .dijitSelectMenu, .dijitPopup', roots);
+      for (const list of popupNodes) {
+        const labelledBy = String(list.getAttribute("aria-labelledby") || "").split(/\s+/);
+        if (labelledBy.includes(control.id)) add(list);
+      }
+    }
+    return containers;
+  }
+
+  function getCustomDropdownOptions(control, roots) {
+    const containers = getDropdownOptionContainers(control, roots);
+    const selector = '[role="option"], [role="menuitemradio"], .dijitMenuItem';
+    const nodes = [];
+    const seen = new Set();
+    for (const container of containers) {
+      if (container.matches?.(selector) && !seen.has(container)) {
+        seen.add(container);
+        nodes.push(container);
+      }
+      try {
+        for (const option of container.querySelectorAll(selector)) {
+          if (!seen.has(option)) {
+            seen.add(option);
+            nodes.push(option);
+          }
+        }
+      } catch { /* Ignore unavailable custom option containers. */ }
+    }
+    return nodes.filter((option) =>
+      option.isConnected &&
+      option.getAttribute("aria-disabled") !== "true" &&
+      !option.disabled &&
+      cleanText(option.getAttribute("aria-label") || option.innerText || option.textContent || "")
+    );
+  }
+
   function getMultipleChoiceGroups(roots) {
     const groups = [];
-    const selectors = [
+    const seen = new Set();
+
+    // Pearson radio-button multiple-choice questions.
+    const radioSelectors = [
       '.xlMultipleChoice[role="radiogroup"]',
       '.xlMultipleChoice[aria-labelledby]',
       '[role="radiogroup"].xlMultipleChoice'
     ].join(",");
-    const seen = new Set();
-    for (const group of queryAcrossRoots(selectors, roots)) {
+    for (const group of queryAcrossRoots(radioSelectors, roots)) {
       if (seen.has(group) || !isVisible(group)) continue;
       seen.add(group);
       const radios = Array.from(group.querySelectorAll('input[type="radio"], [role="radio"]'));
@@ -469,16 +579,87 @@
       }
       if (choices.length) {
         groups.push({
+          kind: "radio",
           element: group,
-          label: cleanText(group.getAttribute("arialabel") || group.getAttribute("aria-label") || "Answer choices"),
+          label: dropdownControlLabel(group) || "Answer choices",
           choices
         });
       }
     }
+
+    // Native HTML select menus, including visually-hidden Dojo selects whose
+    // visible wrapper is .dijitSelect.
+    const nativeSelects = queryAcrossRoots("select:not([multiple])", roots);
+    for (const select of nativeSelects) {
+      if (seen.has(select) || select.disabled || hasNavigationAncestor(select)) continue;
+      const wrapper = select.closest(".dijitSelect, .dijitComboBox");
+      if (!isVisible(select) && !(wrapper && isVisible(wrapper))) continue;
+      const choices = [];
+      Array.from(select.options || []).forEach((option, optionIndex) => {
+        const labelText = cleanText(option.label || option.textContent || option.innerText || "");
+        if (!labelText || option.disabled || option.parentElement?.disabled ||
+            isPlaceholderDropdownOption(labelText, optionIndex)) return;
+        choices.push({
+          index: choices.length,
+          optionIndex,
+          label: String.fromCharCode(65 + choices.length),
+          text: labelText.slice(0, 800),
+          value: String(option.value ?? ""),
+          checked: select.selectedIndex === optionIndex
+        });
+      });
+      if (choices.length) {
+        seen.add(select);
+        if (wrapper) seen.add(wrapper);
+        groups.push({
+          kind: "native-select",
+          element: select,
+          trigger: wrapper || select,
+          label: dropdownControlLabel(select) || dropdownControlLabel(wrapper || select),
+          choices
+        });
+      }
+    }
+
+    // Custom select/combobox widgets. Only include a widget when its associated
+    // option list can be found, avoiding unrelated buttons and navigation menus.
+    const customSelector = '[role="combobox"], [aria-haspopup="listbox"], .dijitSelect, .dijitComboBox';
+    for (const control of queryAcrossRoots(customSelector, roots)) {
+      const widget = control.closest?.(".dijitSelect, .dijitComboBox") || control;
+      if (seen.has(control) || seen.has(widget) || !isVisible(control) || hasNavigationAncestor(control)) continue;
+      if (control.querySelector?.("select:not([multiple])")) continue;
+      const optionNodes = getCustomDropdownOptions(control, roots);
+      if (!optionNodes.length) continue;
+      const choices = optionNodes.map((option, index) => {
+        const text = cleanText(option.getAttribute("aria-label") || option.innerText || option.textContent || "");
+        const rawLabel = cleanText(option.getAttribute("data-label") || option.getAttribute("aria-label") || "");
+        const labelMatch = rawLabel.match(/^([A-Z])\s*[.)]\s*/i);
+        return {
+          index,
+          label: labelMatch ? labelMatch[1].toUpperCase() : String.fromCharCode(65 + index),
+          text: text.slice(0, 800),
+          optionId: String(option.id || option.getAttribute("data-value") || option.getAttribute("data-option-value") || ""),
+          checked: option.getAttribute("aria-selected") === "true" ||
+            option.getAttribute("aria-checked") === "true" ||
+            /\b(selected|checked|active)\b/i.test(String(option.className || ""))
+        };
+      }).filter((choice) => choice.text);
+      if (choices.length) {
+        seen.add(widget);
+        groups.push({
+          kind: "custom-dropdown",
+          element: control,
+          trigger: control,
+          label: dropdownControlLabel(control) || "Dropdown answer",
+          choices
+        });
+      }
+    }
+
     return groups;
   }
 
-  function findQuestionText(roots, fields, choiceGroups) {
+    function findQuestionText(roots, fields, choiceGroups) {
     const pearsonPrompt = extractPearsonStep(roots);
     if (pearsonPrompt) return pearsonPrompt;
     return findFallbackQuestion(roots, fields, choiceGroups);
@@ -624,8 +805,10 @@
       equationEditorFieldCount: fields.filter((field) => field.kind === "equation-editor").length,
       answerFieldPreviews: fields.slice(0, 8).map((field) => `${field.kind || "text"}[${field.label}${field.answerKey ? `; key=${field.answerKey}` : ""}${field.activePartNumber ? `; part=${field.activePartNumber}` : ""}]`),
       multipleChoiceGroupCount: choiceGroups.length,
+      nativeDropdownCount: choiceGroups.filter((group) => group.kind === "native-select").length,
+      customDropdownCount: choiceGroups.filter((group) => group.kind === "custom-dropdown").length,
       multipleChoicePreviews: choiceGroups.slice(0, 3).map((group, groupIndex) =>
-        `group ${groupIndex + 1}: ${group.choices.map((choice) => `${choice.label}. ${choice.text}`).join(" | ")}`.slice(0, 600)
+        `${group.kind || "radio"} group ${groupIndex + 1}: ${group.choices.map((choice) => `${choice.label}. ${choice.text}`).join(" | ")}`.slice(0, 600)
       ),
       canvasCount,
       imageCount,
@@ -792,32 +975,97 @@
     return { ok: actual === String(answer), state: null };
   }
 
-  function selectMultipleChoice(groupIndex, choiceIndex) {
+  async function selectMultipleChoice(groupIndex, choiceIndex) {
     const roots = getSearchRoots();
     const groups = getMultipleChoiceGroups(roots);
     const group = groups[Number(groupIndex)];
     const choice = group?.choices?.[Number(choiceIndex)];
-    if (!group || !choice) return { ok: false, error: "That MyLab answer choice is no longer available. Scan the question again." };
-
-    const radios = Array.from(group.element.querySelectorAll('input[type="radio"], [role="radio"]'))
-      .filter((radio) => !radio.disabled && radio.getAttribute("aria-disabled") !== "true");
-    const radio = radios[Number(choiceIndex)];
-    if (!radio) return { ok: false, error: "The selected radio option could not be found." };
+    if (!group || !choice) return { ok: false, error: "That MyLab dropdown or answer choice is no longer available. Scan the question again." };
 
     try {
+      if (group.kind === "native-select") {
+        const select = group.element;
+        const option = Array.from(select.options || [])[Number(choice.optionIndex)];
+        if (!select || !option || option.disabled) {
+          return { ok: false, error: "The requested dropdown option could not be found or is disabled." };
+        }
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+        if (setter) setter.call(select, option.value);
+        else select.value = option.value;
+        select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        const verified = select.selectedIndex === Number(choice.optionIndex) &&
+          String(select.options[select.selectedIndex]?.value ?? "") === String(option.value ?? "");
+        return verified
+          ? { ok: true, message: \`Selected "\${choice.text}" in \${group.label}. The assignment was not submitted.\` }
+          : { ok: false, error: \`MyLab did not confirm "\${choice.text}" in \${group.label}.\` };
+      }
+
+      if (group.kind === "custom-dropdown") {
+        const trigger = group.trigger || group.element;
+        const beforeValue = cleanText(
+          trigger.getAttribute("aria-valuetext") ||
+          trigger.querySelector?.(".dijitSelectLabel, .dijitButtonText")?.textContent ||
+          trigger.getAttribute("aria-label") ||
+          trigger.innerText ||
+          trigger.textContent ||
+          ""
+        );
+        let optionNodes = getCustomDropdownOptions(trigger, getSearchRoots());
+        let option = optionNodes[Number(choiceIndex)];
+        if (!option || !isVisible(option)) {
+          trigger.scrollIntoView?.({ block: "center", inline: "nearest" });
+          trigger.focus?.();
+          trigger.click();
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          optionNodes = getCustomDropdownOptions(trigger, getSearchRoots());
+          option = optionNodes[Number(choiceIndex)] || optionNodes.find((node) =>
+            cleanText(node.getAttribute("aria-label") || node.innerText || node.textContent || "") === choice.text
+          );
+        }
+        if (!option) {
+          return { ok: false, error: \`Opened \${group.label}, but could not locate the option "\${choice.text}".\` };
+        }
+        option.scrollIntoView?.({ block: "nearest" });
+        option.click();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const currentValue = cleanText(
+          trigger.getAttribute("aria-valuetext") ||
+          trigger.querySelector?.(".dijitSelectLabel, .dijitButtonText")?.textContent ||
+          trigger.getAttribute("aria-label") ||
+          trigger.innerText ||
+          trigger.textContent ||
+          ""
+        );
+        const selected = option.getAttribute("aria-selected") === "true" ||
+          option.getAttribute("aria-checked") === "true" ||
+          /\b(selected|checked|active)\b/i.test(String(option.className || ""));
+        const valueChangedToChoice = currentValue.toLowerCase().includes(choice.text.toLowerCase()) &&
+          (currentValue !== beforeValue || beforeValue.toLowerCase().includes(choice.text.toLowerCase()));
+        return selected || valueChangedToChoice
+          ? { ok: true, message: \`Selected "\${choice.text}" in \${group.label}. The assignment was not submitted.\` }
+          : { ok: false, error: \`Clicked "\${choice.text}", but MyLab did not confirm the dropdown selection. Check the question and choose it manually if needed.\` };
+      }
+
+      // Existing Pearson radio-button multiple-choice adapter.
+      const radios = Array.from(group.element.querySelectorAll('input[type="radio"], [role="radio"]'))
+        .filter((radio) => !radio.disabled && radio.getAttribute("aria-disabled") !== "true");
+      const radio = radios[Number(choiceIndex)];
+      if (!radio) return { ok: false, error: "The selected radio option could not be found." };
       radio.focus();
       radio.click();
-      const selected = Boolean(radio.checked || radio.getAttribute("aria-checked") === "true");
-      if (!selected) {
+      let verified = Boolean(radio.checked || radio.getAttribute("aria-checked") === "true");
+      if (!verified) {
         const widget = radio.closest(".dijitRadio") || radio.closest(".mcButtonArea") || radio;
         widget.click();
+        verified = Boolean(radio.checked || radio.getAttribute("aria-checked") === "true");
       }
-      const verified = Boolean(radio.checked || radio.getAttribute("aria-checked") === "true");
       return verified
-        ? { ok: true, message: `Selected choice ${choice.label}. The assignment was not submitted.` }
-        : { ok: false, error: `MyLab did not confirm that choice ${choice.label} was selected.` };
+        ? { ok: true, message: \`Selected choice \${choice.label}. The assignment was not submitted.\` }
+        : { ok: false, error: \`MyLab did not confirm that choice \${choice.label} was selected.\` };
     } catch (error) {
-      return { ok: false, error: `Could not select the option: ${String(error?.message || error).slice(0, 140)}` };
+      return { ok: false, error: \`Could not select the option: \${String(error?.message || error).slice(0, 160)}\` };
     }
   }
 
@@ -852,9 +1100,13 @@
             partSource: field.partSource
           })),
           multipleChoiceGroups: multipleChoiceGroups.map((group) => ({
+            kind: group.kind || "radio",
             label: group.label,
             choices: group.choices.map((choice) => ({
-              index: choice.index, label: choice.label, text: choice.text, checked: choice.checked
+              index: choice.index,
+              label: choice.label,
+              text: choice.text,
+              checked: Boolean(choice.checked)
             }))
           })),
           diagnostics
