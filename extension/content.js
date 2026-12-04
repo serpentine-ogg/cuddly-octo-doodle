@@ -3,7 +3,7 @@
   if (globalThis.__PMA_CONTENT_READY__) return;
   globalThis.__PMA_CONTENT_READY__ = true;
 
-  const PMA_VERSION = "0.1.24"
+  const PMA_VERSION = "0.2.0"
 
   function cleanText(value) {
     return String(value || "")
@@ -117,6 +117,7 @@
       // The step should contain instructional text, not merely a part label.
       if (text.length >= 8 && /\b(determine|solve|simplify|evaluate|find|calculate|identify|which|what|whether|function|graph|write|factor|convert|select|choose)\b/i.test(text)) {
         return {
+          element: step,
           text: text.slice(0, 5000),
           score: 150,
           candidateCount: stepNodes.length,
@@ -187,6 +188,7 @@
     candidates.sort((a, b) => b.score - a.score);
     const best = candidates.find((candidate) => candidate.score >= 18 && (TASK_WORDS.test(candidate.text) || MATH_PATTERN.test(candidate.text)));
     return {
+      element: best?.element || null,
       text: best ? best.text.slice(0, 5000) : "",
       score: best?.score || 0,
       candidateCount: candidates.length,
@@ -482,6 +484,93 @@
     return findFallbackQuestion(roots, fields, choiceGroups);
   }
 
+
+  function fieldSignature(field) {
+    const wrapper = field?.wrapper;
+    const element = field?.element;
+    const className = typeof wrapper?.className === "string" ? wrapper.className : "";
+    return [
+      field?.kind || "",
+      element?.tagName || "",
+      element?.getAttribute?.("type") || "",
+      field?.label || "",
+      field?.answerKey || "",
+      field?.activePartNumber || "",
+      String(field?.context || "").slice(0, 180),
+      String(field?.activeSubpartText || "").slice(0, 180),
+      className.slice(0, 120)
+    ].join("::").slice(0, 700);
+  }
+
+  function serializeRelevantNode(node, label, limit = 14000) {
+    if (!node || typeof node.cloneNode !== "function") return "";
+    const clone = node.cloneNode(true);
+    for (const item of clone.querySelectorAll(
+      "script, style, noscript, iframe, object, embed, button, input, textarea, select, option, [contenteditable='true'], .hiddenInputContainer"
+    )) item.remove();
+
+    const elements = [clone, ...clone.querySelectorAll("*")];
+    for (const element of elements) {
+      for (const attribute of [...(element.attributes || [])]) {
+        const name = attribute.name.toLowerCase();
+        if (name.startsWith("on") ||
+            ["id", "name", "value", "src", "srcset", "href", "action", "formaction", "nonce", "integrity"].includes(name) ||
+            /token|secret|session|student|account|authorization|cookie|password/i.test(name)) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+    }
+    const html = clone.outerHTML || "";
+    return `<section data-pma-fragment="${label}">${html.slice(0, limit)}</section>`;
+  }
+
+  function captureQuestionHtml(question, fields, choiceGroups, roots) {
+    const fragments = [];
+    const fragmentNodes = [];
+    const add = (node, label) => {
+      if (!node || fragmentNodes.some((existing) => existing === node || existing.contains?.(node) || node.contains?.(existing))) return;
+      const html = serializeRelevantNode(node, label);
+      if (html) {
+        fragmentNodes.push(node);
+        fragments.push(html);
+      }
+    };
+
+    const questionNode = question?.element?.closest?.(".step") || question?.element;
+    add(questionNode, "question-instructions");
+
+    for (const field of fields || []) {
+      const step = field.wrapper?.closest?.(".step") || field.wrapper?.parentElement;
+      add(step, "active-answer-step");
+    }
+    for (const group of choiceGroups || []) {
+      const step = group.element?.closest?.(".step") || group.element;
+      add(step, "answer-choices");
+    }
+
+    const mediaNotes = [];
+    const relevant = (element) => fragmentNodes.some((node) => node === element || node.contains?.(element));
+    for (const element of queryAcrossRoots("img, canvas, svg, math, video", roots)) {
+      if (!isVisible(element) || !relevant(element) || mediaNotes.length >= 24) continue;
+      const rect = element.getBoundingClientRect();
+      const tag = element.tagName.toLowerCase();
+      if (tag === "img") {
+        mediaNotes.push(`Image: ${cleanText(element.alt || element.getAttribute("aria-label") || element.title || "no accessible description")} (${Math.round(rect.width)}×${Math.round(rect.height)})`);
+      } else if (tag === "canvas") {
+        mediaNotes.push(`Canvas graphic: ${element.width}×${element.height} pixels; pixel content is not included in this HTML capture.`);
+      } else if (tag === "video") {
+        mediaNotes.push(`Video/media element: ${Math.round(rect.width)}×${Math.round(rect.height)}; media content is not included.`);
+      }
+    }
+
+    const html = fragments.join("\n");
+    return {
+      html: html.slice(0, 32000),
+      mediaSummary: mediaNotes.join("\n").slice(0, 5000),
+      htmlTruncated: html.length > 32000
+    };
+  }
+
   function getFrameDiagnostics(roots, fields, choiceGroups, question) {
     const bodyText = cleanText(document.body?.innerText || document.body?.textContent || "");
     let canvasCount = 0;
@@ -739,12 +828,29 @@
         const fields = getAnswerFields(roots);
         const multipleChoiceGroups = getMultipleChoiceGroups(roots);
         const question = findQuestionText(roots, fields, multipleChoiceGroups);
+        const questionCapture = captureQuestionHtml(question, fields, multipleChoiceGroups, roots);
         const diagnostics = getFrameDiagnostics(roots, fields, multipleChoiceGroups, question);
         return Promise.resolve({
           ok: question.text.length >= 8,
           questionText: question.text,
+          questionHtml: questionCapture.html,
+          mediaSummary: questionCapture.mediaSummary,
+          questionHtmlTruncated: questionCapture.htmlTruncated,
           score: question.score + (fields.length ? 4 : 0) + (multipleChoiceGroups.length ? 24 : 0),
-          fields: fields.map((field, index) => ({ index, label: field.label, tag: field.tag, type: field.type, kind: field.kind, answerKey: field.answerKey, context: field.context, activePartNumber: field.activePartNumber, activeSubpartText: field.activeSubpartText, partSource: field.partSource })),
+          fields: fields.map((field, index) => ({
+            index,
+            fieldId: `field_${index}`,
+            signature: fieldSignature(field),
+            label: field.label,
+            tag: field.tag,
+            type: field.type,
+            kind: field.kind,
+            answerKey: field.answerKey,
+            context: field.context,
+            activePartNumber: field.activePartNumber,
+            activeSubpartText: field.activeSubpartText,
+            partSource: field.partSource
+          })),
           multipleChoiceGroups: multipleChoiceGroups.map((group) => ({
             label: group.label,
             choices: group.choices.map((choice) => ({
@@ -771,6 +877,9 @@
           return Promise.resolve({ ok: false, error: "There is no answer to fill." });
         }
         const field = fields[index];
+        if (message.signature && message.signature !== fieldSignature(field)) {
+          return Promise.resolve({ ok: false, error: "The selected Pearson field changed after scanning. Scan the question again before filling it." });
+        }
         const insertion = await setNativeValue(field.element, message.answer, field.wrapper, field.kind === "equation-editor");
         const verification = verifyFilledField(field, message.answer);
         if (verification.ok) {
@@ -796,6 +905,10 @@
           const field = Number.isInteger(index) && index >= 0 ? fields[index] : null;
           if (!field || typeof request.answer !== "string" || !request.answer.trim()) {
             results.push({ fieldIndex: request.fieldIndex, ok: false, error: "Field or answer is unavailable." });
+            continue;
+          }
+          if (request.signature && request.signature !== fieldSignature(field)) {
+            results.push({ fieldIndex: index, ok: false, error: "Field changed since the scan. Scan the question again." });
             continue;
           }
           const insertion = await setNativeValue(field.element, request.answer, field.wrapper, field.kind === "equation-editor");
