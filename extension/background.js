@@ -90,6 +90,21 @@ async function resolvePearsonTab(message) {
   return active?.id ? getPearsonTab(active.id) : null;
 }
 
+async function isFrameVerified(tabId, frameId) {
+  if (lastScannedFrameIds.get(tabId)?.has(frameId)) return true;
+  try {
+    const key = `pmaVerifiedFrames_${tabId}`;
+    const saved = await browser.storage.session.get(key);
+    return Array.isArray(saved[key]) && saved[key].includes(frameId);
+  } catch {
+    return false;
+  }
+}
+
+async function saveAiJob(job) {
+  await browser.storage.session.set({ pmaAiJob: job });
+}
+
 async function registerEmbeddedFrameScanner() {
   try {
     const existing = await browser.scripting.getRegisteredContentScripts({ ids: [REGISTERED_SCRIPT_ID] });
@@ -111,8 +126,32 @@ async function registerEmbeddedFrameScanner() {
   }
 }
 
-browser.runtime.onMessage.addListener((message) => {
-  if (!message || !message.fromPopup) return undefined;
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (!message) return undefined;
+
+  if (message.type === "PMA_CHATGPT_PROGRESS") {
+    const senderHost = safeUrl(sender?.url || sender?.tab?.url || "").host;
+    if (senderHost !== "chatgpt.com") return undefined;
+    return (async () => {
+      try {
+        const stored = await browser.storage.session.get("pmaAiJob");
+        const current = stored.pmaAiJob;
+        if (!current || current.jobId !== String(message.jobId || "")) return { ok: false };
+        const next = {
+          ...current,
+          stage: String(message.stage || "working").slice(0, 60),
+          detail: String(message.detail || "").slice(0, 500),
+          updatedAt: Number(message.at) || Date.now()
+        };
+        await saveAiJob(next);
+        return { ok: true };
+      } catch {
+        return { ok: false };
+      }
+    })();
+  }
+
+  if (!message.fromPopup) return undefined;
 
   if (message.type === "PMA_SCAN_ACTIVE_TAB") {
     return (async () => {
@@ -205,7 +244,11 @@ browser.runtime.onMessage.addListener((message) => {
 
       validResults.sort((a, b) => (b.score || 0) - (a.score || 0));
       const chosen = validResults[0];
-      lastScannedFrameIds.set(tab.id, new Set(validResults.map((item) => item.frameId)));
+      const verifiedFrameIds = [...new Set(validResults.map((item) => item.frameId))];
+      lastScannedFrameIds.set(tab.id, new Set(verifiedFrameIds));
+      await browser.storage.session.set({
+        [`pmaVerifiedFrames_${tab.id}`]: verifiedFrameIds
+      });
       return { ...chosen, tabId: tab.id, diagnostics };
     })();
   }
@@ -218,7 +261,7 @@ browser.runtime.onMessage.addListener((message) => {
       if (!Number.isInteger(pearsonTabId) || !Number.isInteger(frameId)) {
         return { ok: false, error: "Scan the current Pearson question before using ChatGPT." };
       }
-      if (!lastScannedFrameIds.get(pearsonTabId)?.has(frameId)) {
+      if (!await isFrameVerified(pearsonTabId, frameId)) {
         return { ok: false, error: "These Pearson fields were not verified in the latest scan. Scan the question again." };
       }
       const pearsonTab = await getPearsonTab(pearsonTabId);
@@ -234,6 +277,20 @@ browser.runtime.onMessage.addListener((message) => {
         return { ok: false, error: "The generated prompt is empty or exceeds the 60,000-character safety limit." };
       }
 
+      const jobId = `pma-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const jobStartedAt = Date.now();
+      await saveAiJob({
+        jobId,
+        status: "running",
+        stage: "connecting",
+        detail: "Preparing the request for ChatGPT.",
+        pearsonTabId,
+        frameId,
+        startedAt: jobStartedAt,
+        updatedAt: jobStartedAt,
+        responseText: ""
+      });
+
       let chatTab = await findChatGPTTab(pearsonTab.windowId);
       if (!chatTab) {
         try {
@@ -242,13 +299,13 @@ browser.runtime.onMessage.addListener((message) => {
             active: false,
             windowId: pearsonTab.windowId
           });
-          return {
-            ok: false,
-            openedChatGPT: true,
-            error: "No ChatGPT tab was open, so one was opened in the background. Sign in and open a conversation, then return to Pearson and click Ask ChatGPT again."
-          };
+          const error = "No ChatGPT tab was open, so one was opened in the background. Sign in and open a conversation, then return to the workspace and click Ask ChatGPT again.";
+          await saveAiJob({ jobId, status: "failed", stage: "no_chat_tab", detail: error, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+          return { ok: false, openedChatGPT: true, error };
         } catch {
-          return { ok: false, error: "No ChatGPT tab was found. Open chatgpt.com in this Firefox window, then try again." };
+          const error = "No ChatGPT tab was found. Open chatgpt.com in this Firefox window, then try again.";
+          await saveAiJob({ jobId, status: "failed", stage: "no_chat_tab", detail: error, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+          return { ok: false, error };
         }
       }
 
@@ -258,23 +315,47 @@ browser.runtime.onMessage.addListener((message) => {
           files: ["chatgpt-bridge.js"]
         });
       } catch (error) {
-        return { ok: false, error: `Could not connect to the ChatGPT tab: ${String(error?.message || error).slice(0, 180)}` };
+        const detail = `Could not connect to the ChatGPT tab: ${String(error?.message || error).slice(0, 180)}`;
+        await saveAiJob({ jobId, status: "failed", stage: "bridge_injection_failed", detail, pearsonTabId, frameId, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+        return { ok: false, error: detail, jobId };
       }
 
       try {
+        await saveAiJob({ jobId, status: "running", stage: "sending", detail: "Connecting to ChatGPT and sending the question.", pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
         const result = await browser.tabs.sendMessage(chatTab.id, {
           type: "PMA_CHATGPT_SEND_PROMPT",
+          jobId,
           prompt
         });
-        if (!result?.ok) return { ok: false, error: result?.error || "ChatGPT did not return a response." };
+        if (!result?.ok) {
+          const detail = result?.error || "ChatGPT did not return a response.";
+          await saveAiJob({ jobId, status: "failed", stage: "failed", detail, pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+          return { ok: false, error: detail, jobId };
+        }
+        const responseText = String(result.responseText || "").slice(0, 30000);
+        await saveAiJob({
+          jobId,
+          status: "complete",
+          stage: "complete",
+          detail: "ChatGPT's response was received. Ready to validate.",
+          pearsonTabId,
+          frameId,
+          chatGPTTabId: chatTab.id,
+          startedAt: jobStartedAt,
+          updatedAt: Date.now(),
+          responseText
+        });
         return {
           ok: true,
-          responseText: String(result.responseText || "").slice(0, 30000),
+          jobId,
+          responseText,
           chatGPTTabId: chatTab.id,
           chatGPTTitle: String(chatTab.title || "ChatGPT").slice(0, 100)
         };
       } catch (error) {
-        return { ok: false, error: `The ChatGPT tab did not respond: ${String(error?.message || error).slice(0, 180)}` };
+        const detail = `The ChatGPT tab did not respond: ${String(error?.message || error).slice(0, 180)}`;
+        await saveAiJob({ jobId, status: "failed", stage: "response_failed", detail, pearsonTabId, frameId, chatGPTTabId: chatTab.id, startedAt: jobStartedAt, updatedAt: Date.now(), responseText: "" });
+        return { ok: false, error: detail, jobId };
       }
     })();
   }
@@ -287,7 +368,7 @@ browser.runtime.onMessage.addListener((message) => {
       const frames = await getTabFrames(tab.id);
       const frame = frames.find((item) => item.frameId === frameId);
       const host = safeUrl(frame?.url || tab.url || "").host;
-      const wasScannedOnApprovedTab = lastScannedFrameIds.get(tab.id)?.has(frameId);
+      const wasScannedOnApprovedTab = await isFrameVerified(tab.id, frameId);
       if (!SCAN_HOSTS.has(host) && !wasScannedOnApprovedTab) {
         return { ok: false, error: "The selected answer field is not in a frame verified during the latest MyLab scan." };
       }
@@ -306,7 +387,7 @@ browser.runtime.onMessage.addListener((message) => {
       const tab = await resolvePearsonTab(message);
       if (!tab?.id) return { ok: false, error: "The scanned Pearson tab is no longer available." };
       const frameId = Number.isInteger(message.frameId) ? message.frameId : 0;
-      const wasScannedOnApprovedTab = lastScannedFrameIds.get(tab.id)?.has(frameId);
+      const wasScannedOnApprovedTab = await isFrameVerified(tab.id, frameId);
       if (!wasScannedOnApprovedTab) {
         return { ok: false, error: "These answer fields are not in a frame verified during the latest MyLab scan. Scan the question again." };
       }
@@ -323,7 +404,7 @@ browser.runtime.onMessage.addListener((message) => {
       const tab = await resolvePearsonTab(message);
       if (!tab?.id) return { ok: false, error: "The scanned Pearson tab is no longer available." };
       const frameId = Number.isInteger(message.frameId) ? message.frameId : 0;
-      const wasScannedOnApprovedTab = lastScannedFrameIds.get(tab.id)?.has(frameId);
+      const wasScannedOnApprovedTab = await isFrameVerified(tab.id, frameId);
       if (!wasScannedOnApprovedTab) {
         return { ok: false, error: "The answer choices are not in a frame verified during the latest MyLab scan. Scan the question again." };
       }
